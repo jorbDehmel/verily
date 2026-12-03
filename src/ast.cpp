@@ -8,6 +8,25 @@
 #include <iostream>
 #include <stdexcept>
 
+/// Rename variables of _to_freshen such that none of them are
+/// (a) variables of _against, and (b) functions of _sigma.
+/// _unfreshening_subs is set such that the result can be
+/// converted back with it.
+InferenceRule freshen(const InferenceRule &_to_freshen,
+                      const ASTNode &_against) {
+  InferenceRule out = _to_freshen;
+  for (const auto &v : _to_freshen.free_variables) {
+    auto tmp = v;
+    while (_against.contains(tmp)) {
+      tmp = ASTNode(Token(tmp.text, "prime"), {tmp});
+    }
+    if (tmp != v) {
+      out = out.replace(v, ASTNode(tmp));
+    }
+  }
+  return out;
+}
+
 Token TokenStream::expect(std::set<std::string> what) {
   const auto cur_tok = cur();
   if (!what.contains(cur_tok.text)) {
@@ -125,7 +144,7 @@ bool ASTNode::is_of_form(const ASTNode &_form,
     }
   }
   if (_free_variables.contains(_form)) {
-    _substitutions.push_back({_form, copy()});
+    _substitutions.push_back({_form, *this});
     _free_variables.erase(_form);
     return true;
   }
@@ -143,8 +162,10 @@ bool ASTNode::is_of_form(const ASTNode &_form,
   return true;
 }
 
-std::optional<ASTNode> InferenceRule::try_apply(
-    const std::vector<ASTNode> &_premises) const noexcept {
+std::optional<ASTNode>
+InferenceRule::try_apply(const std::vector<ASTNode> &_premises,
+                         std::list<std::pair<ASTNode, ASTNode>>
+                             &_subs) const noexcept {
   if (_premises.size() != requirements.size()) {
     return {};
   }
@@ -174,13 +195,12 @@ std::optional<ASTNode> InferenceRule::try_apply(
   }
 
   // Do actual application
-  std::list<std::pair<ASTNode, ASTNode>> substitutions;
   for (size_t i = 0; i < _premises.size(); ++i) {
     const auto corresponding_requirement = reqs.at(i);
     const auto thm = _premises.at(i);
     if (!thm.is_of_form(
-            corresponding_requirement.replace(substitutions),
-            fvs, substitutions)) {
+            corresponding_requirement.replace(_subs), fvs,
+            _subs)) {
       return {};
     }
   }
@@ -190,7 +210,7 @@ std::optional<ASTNode> InferenceRule::try_apply(
     return {};
   }
 
-  return cons.replace(substitutions);
+  return cons.replace(_subs);
 }
 
 ASTNode InferenceRule::apply(
@@ -205,63 +225,6 @@ ASTNode InferenceRule::apply(
     throw std::runtime_error("Malformed rule application");
   }
   return res.value();
-}
-
-ASTNode InferenceRule::apply_subexpr(
-    const ASTNode &_upon, bool &_did_something) const noexcept {
-  if (_did_something) {
-    return _upon;
-  }
-
-  const auto width = requirements.size();
-  const auto full_match_res = try_apply({_upon});
-  if (full_match_res.has_value()) {
-    _did_something = true;
-    return full_match_res.value();
-  }
-
-  ASTNode out(_upon.text);
-
-  if (_upon.children.size() >= width) {
-    // Scan window over children (backwards)
-    for (int start = _upon.children.size() - width; start >= 0;
-         --start) {
-      std::vector<ASTNode> window;
-      for (size_t i = start; i < start + width; ++i) {
-        window.push_back(_upon.children.at(i));
-      }
-
-      // If we can match any window, do replacement
-      const auto res = try_apply(window);
-      if (res.has_value()) {
-        // Reconstruct and return early
-        _did_something = true;
-
-        // Before
-        for (int i = 0; i < start; ++i) {
-          out.children.push_back(_upon.children.at(i));
-        }
-
-        // During
-        out.children.push_back(res.value());
-
-        // After
-        for (size_t i = start + width;
-             i < _upon.children.size(); ++i) {
-          out.children.push_back(_upon.children.at(i));
-        }
-
-        return out;
-      }
-    }
-  }
-
-  // Else, recurse on children
-  for (const auto &child : _upon.children) {
-    out.children.push_back(
-        apply_subexpr(child, _did_something));
-  }
-  return out;
 }
 
 std::ostream &operator<<(std::ostream &_strm,
@@ -400,4 +363,116 @@ InferenceRule::replace(const ASTNode &_key,
     out.requirements.push_back(r.replace(_key, _value));
   }
   return out;
+}
+
+std::optional<ASTNode>
+ASTNode::get(const std::list<size_t> &_pos) const noexcept {
+  if (_pos.empty()) {
+    return *this;
+  }
+  const auto arg_index = _pos.front();
+  auto next = _pos;
+  next.pop_front();
+  if (arg_index >= children.size()) {
+    return {};
+  }
+  return children.at(arg_index).get(next);
+}
+
+ASTNode ASTNode::set(const std::list<size_t> &_pos,
+                     const ASTNode &_value) const {
+  if (_pos.empty()) {
+    return _value;
+  }
+  const auto arg_index = _pos.front();
+  auto next = _pos;
+  next.pop_front();
+  if (arg_index >= children.size()) {
+    throw std::runtime_error("Invalid position");
+  }
+
+  ASTNode out = *this;
+  for (size_t i = 0; i < children.size(); ++i) {
+    if (i == arg_index) {
+      out.children.push_back(children.at(i).set(next, _value));
+    } else {
+      out.children.push_back(children.at(i));
+    }
+  }
+  return out;
+}
+
+ASTNode InferenceRule::rewrite(const ASTNode &_upon,
+                               bool &_did_something) const {
+  if (requirements.empty()) {
+    throw std::runtime_error(
+        "Cannot use nullary rule in rewrite!");
+  }
+
+  const auto fresh = freshen(*this, _upon);
+  const auto res = fresh.get_rewrite_locations(_upon, {});
+  if (res.size() == 0) {
+    throw std::runtime_error("Failed rewrite");
+  } else if (res.size() > 1) {
+    std::cerr
+        << "WARNING: Rewrite is ambiguous! Choosing first\n";
+  }
+
+  const auto pos = res.front();
+
+  std::vector<ASTNode> inputs;
+  for (size_t i = 0; i < requirements.size(); ++i) {
+    auto cur = pos;
+    cur.back() += i;
+    const auto at_cur = _upon.get(cur);
+    if (!at_cur.has_value()) {
+      throw std::runtime_error("Malformed rewrite position");
+    }
+    inputs.push_back(at_cur.value());
+  }
+
+  std::list<std::pair<ASTNode, ASTNode>> subs;
+  const auto application_res = fresh.try_apply(inputs, subs);
+  if (!application_res.has_value()) {
+    throw std::runtime_error(
+        "Internal error: Rewrite pos is not a match!");
+  }
+
+  return _upon.replace(subs).set(pos, application_res.value());
+}
+
+/// Get a list of all places where a rewrite would work in _t
+std::list<std::list<size_t>>
+InferenceRule::get_rewrite_locations(
+    const ASTNode &_t,
+    const std::list<size_t> &_cur_pos) const {
+  std::list<std::list<size_t>> out;
+  std::list<std::pair<ASTNode, ASTNode>> subs;
+  const size_t width = requirements.size();
+
+  if (width == 1) {
+    const auto application_res = try_apply({_t}, subs);
+    if (application_res.has_value()) {
+      out.push_back(_cur_pos);
+    }
+    for (size_t i = 0; i + width <= _t.size(); ++i) {
+      auto new_pos = _cur_pos;
+      new_pos.push_back(i);
+      get_rewrite_locations(_t.at(i), new_pos);
+    }
+  } else {
+    for (size_t i = 0; i + width <= _t.size(); ++i) {
+      std::vector<ASTNode> items;
+      for (size_t j = i; j < i + width; ++j) {
+        items.push_back(_t.at(j));
+      }
+
+      if (try_apply(items).has_value()) {
+      }
+
+      auto new_pos = _cur_pos;
+      new_pos.push_back(i);
+      get_rewrite_locations(_t.at(i), new_pos);
+    }
+  }
 }

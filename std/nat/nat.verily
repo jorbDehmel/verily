@@ -1,5 +1,6 @@
 # Main file for axioms about the natural numbers (Nat)
 include "std/std.verily";
+include "std/logic.verily";
 include "std/algebra/orderings.verily";
 
 axiom zero_is_nat: deduce 0 in Nat;
@@ -10,4 +11,41 @@ axiom succ_nat_is_nat:
 ;
 
 # The natural numbers are totally ordered under "<=" (le)
-axiom nats_are_toset: deduce toset Nat le;
+axiom nats_are_toset:
+  deduce toset Nat le
+;
+
+# If n <= m, n <= (S m)
+axiom nat_le_succ:
+  over n, m
+  given n in Nat, m in Nat, n <= m
+  deduce n <= (S m)
+;
+
+# If n <= m, n != (S m)
+axiom nat_ne_succ:
+  over n, m
+  given n in Nat, m in Nat, n <= m
+  deduce n != (S m)
+;
+
+axiom nat_add_zero_eq_self:
+  over n
+  given n in Nat
+  deduce n == (n + 0)
+;
+axiom nat_add_succ:
+  over n, m
+  given n in Nat, m in Nat
+  deduce (n + (S m)) == (S (n + m))
+;
+axiom nat_mul_zero_eq_zero:
+  over n
+  given n in Nat
+  deduce 0 == (n * 0)
+;
+axiom nat_mul_succ:
+  over n, m
+  given n in Nat, m in Nat
+  deduce (a * (S m)) == (a + (a * m))
+;

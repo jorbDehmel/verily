@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cassert>
 #include <compare>
 #include <cstdint>
@@ -155,6 +154,7 @@ struct ASTNode {
   /// Text has higher precedence than number of children which
   /// has higher precedence than any child. The i-th child has
   /// precedence over the (i + 1)-th.
+  /// This is NOT necessarily a reduction order!
   bool operator<(const ASTNode &_other) const noexcept {
     if (text.text < _other.text.text) {
       return true;
@@ -169,16 +169,6 @@ struct ASTNode {
       }
     }
     return false;
-  }
-
-  /// Return a deep copy of this node
-  ASTNode copy() const noexcept {
-    ASTNode out;
-    out.text = text;
-    for (const auto &child : children) {
-      out.children.push_back(child.copy());
-    }
-    return out;
   }
 
   /// True iff the text is equivalent and all the children are
@@ -206,14 +196,14 @@ struct ASTNode {
   ASTNode replace(const std::list<std::pair<ASTNode, ASTNode>>
                       &_replacements) const noexcept;
 
-  /// Return the max height of the tree
-  uintmax_t get_height() const noexcept {
-    uintmax_t out = 0;
-    for (const auto &child : children) {
-      out = std::max(out, child.get_height() + 1);
-    }
-    return out;
-  }
+  /// Get the subterm at the given position
+  std::optional<ASTNode>
+  get(const std::list<size_t> &_pos) const noexcept;
+
+  /// Return a copy with the value at the given position
+  /// replaced by the given value
+  ASTNode set(const std::list<size_t> &_pos,
+              const ASTNode &) const;
 
   /// Passthrough to children.empty
   inline bool empty() const noexcept {
@@ -282,18 +272,29 @@ struct InferenceRule {
   /// Throws on failure
   ASTNode apply(const std::vector<ASTNode> &_premises) const;
 
+  std::optional<ASTNode>
+  try_apply(const std::vector<ASTNode> &_premises,
+            std::list<std::pair<ASTNode, ASTNode>> &_subs)
+      const noexcept;
+
   /// Silently returns none upon failure
-  std::optional<ASTNode> try_apply(
-      const std::vector<ASTNode> &_premises) const noexcept;
+  inline std::optional<ASTNode> try_apply(
+      const std::vector<ASTNode> &_premises) const noexcept {
+    std::list<std::pair<ASTNode, ASTNode>> subs;
+    return try_apply(_premises, subs);
+  }
 
   /// This applies ONCE to the largest subexpression and
   /// returns the result.
-  ASTNode apply_subexpr(const ASTNode &_upon,
-                        bool &_did_something) const noexcept;
+  ASTNode rewrite(const ASTNode &_upon,
+                  bool &_did_something) const;
 
+  /// Replace all instances of the given key with the given
+  /// value
   InferenceRule replace(const ASTNode &_key,
                         const ASTNode &_value) const noexcept;
 
+  /// `replace`, but for a bunch of pairs in a row
   inline InferenceRule
   replace(const std::list<std::pair<ASTNode, ASTNode>> &_subs)
       const noexcept {
@@ -303,6 +304,7 @@ struct InferenceRule {
     }
     return out;
   }
+
   /// A more general version of apply which operates on one
   /// argument at a time. Throws on match failure or if
   /// _position is out of range.
@@ -310,7 +312,7 @@ struct InferenceRule {
   partial_apply(const size_t &_position,
                 const ASTNode &_value) const noexcept;
 
-  /// Partial apply, for for generics instead of arguments.
+  /// Partial apply, but for generics instead of arguments.
   InferenceRule
   partial_instantiate(const ASTNode &_generic_to_replace,
                       const ASTNode &_value) const;
@@ -410,6 +412,12 @@ struct InferenceRule {
             ? std::optional<ASTNode>()
             : proof);
   }
+
+protected:
+  /// Get a list of all places where a rewrite would work in _t
+  std::list<std::list<size_t>> get_rewrite_locations(
+      const ASTNode &_t,
+      const std::list<size_t> &_cur_pos) const;
 };
 
 /// Print a rule
