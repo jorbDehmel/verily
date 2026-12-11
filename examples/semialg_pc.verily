@@ -1,5 +1,5 @@
-include "std.verily";
-include "sequent_calc.verily";
+include "std/std.verily";
+include "std/sequent_calc.verily";
 
 # Positive semidefinite matrices
 notation psd:

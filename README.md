@@ -28,6 +28,8 @@ This code is written for linux, but the core theorem prover will
 probably work no matter the platform. The package manager will
 almost certainly not work on EG Windows.
 
+The `std` package must be installed to run most examples!
+
 ## Rules for Contributing
 
 1. Thou shalt not interpret functions
@@ -52,6 +54,13 @@ This will create `./verily.out`, which is the executable. Run
 `./verily.out file_name.verily`, it will check that file. If you
 run `./verily.out`, it will enter CLI mode.
 
+If you want to **install** verily, rather than just build its
+executables, run `make install`. You will probably need sudo
+privileges. This creates `/usr/lib/verily`, installs the `std`
+package, and creates symlinks to the just-built versions of
+`verily` and `hark`. This is required to run most of the
+examples!
+
 To install the `vscode` syntax highlighting extension, change
 directories to `verily-highlighting`. Then, run
 `npx @vscode/vsce package` to build the extension. This will
@@ -72,7 +81,7 @@ Many comment styles are supported.
 // I am a comment (C++-style)
 ```
 
-There are no block comments.
+There are no block comments. Statements use S-expression syntax.
 
 ### Meta
 

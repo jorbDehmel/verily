@@ -1,4 +1,8 @@
-include "std.verily";
+notation and:
+  over A, B
+  given A and B
+  deduce (and A B)
+;
 
 axiom and_intro:
   over A, B
@@ -6,22 +10,20 @@ axiom and_intro:
   deduce A and B
 ;
 
-axiom 0_eq_0:
-  deduce 0 == 0
-;
-
-axiom 1_eq_1:
-  deduce 1 == 1
+axiom x_eq_x:
+  over x
+  deduce x == x
 ;
 
 theorem:
-  deduce 0 == 0 and 1 == 1
+  deduce (0 == 0) and (1 == 1)
 by {
+  ls
   bw and_intro
   wts 0 == 0 {
-    fw 0_eq_0
+    fw x_eq_x
   }
   wts 1 == 1 {
-    fw 1_eq_1
+    fw x_eq_x
   }
 }

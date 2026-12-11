@@ -45,15 +45,11 @@ struct Token {
 
   /// True iff the texts are the same (does NOT need to be at
   /// the same location)
-  inline bool operator==(const Token &_other) const noexcept {
-    return text == _other.text;
-  }
+  bool operator==(const Token &_other) const noexcept;
 
   /// For hashing
-  inline std::strong_ordering
-  operator<=>(const Token &_other) const noexcept {
-    return text <=> _other.text;
-  }
+  std::strong_ordering
+  operator<=>(const Token &_other) const noexcept;
 };
 
 /// A sequence of tokens used in parsing
@@ -75,49 +71,22 @@ public:
   }
 
   /// True iff we have advanced passed the end of the stream
-  inline bool done() const noexcept {
-    return pos >= data.size();
-  }
+  bool done() const noexcept;
 
   /// Get the current token
-  inline Token cur() const noexcept {
-    if (pos >= data.size()) {
-      return Token("EOF", "NULL", 0, 0);
-    }
-    return data.at(pos);
-  }
+  Token cur() const noexcept;
 
   /// Append some text to parse after everything else
-  inline void
-  append(const std::vector<Token> &_to_append) noexcept {
-    for (const auto &tok : _to_append) {
-      data.push_back(tok);
-    }
-  }
+  void append(const std::vector<Token> &_to_append) noexcept;
 
   /// Prepend some text to parse next
-  inline void
-  prepend(const std::vector<Token> &_to_prepend) noexcept {
-    std::vector<Token> new_data;
-    new_data.assign(_to_prepend.begin(), _to_prepend.end());
-    for (size_t i = pos; i < data.size(); ++i) {
-      new_data.push_back(data[i]);
-    }
-    pos = 0;
-    data.assign(new_data.begin(), new_data.end());
-  }
+  void prepend(const std::vector<Token> &_to_prepend) noexcept;
 
   /// Advance to the next token
-  inline void next() {
-    ++pos;
-  }
+  void next();
 
   /// Get the current token, then advance to the next one
-  inline Token cur_next() {
-    const auto out = cur();
-    next();
-    return out;
-  }
+  Token cur_next();
 
   /// Assert that the current token is in 'what' and advance.
   /// Returns which of the expected tokens was matched.
@@ -134,48 +103,19 @@ struct ASTNode {
 
   /// Construct with some text and children
   ASTNode(const Token &_text = Token("", "NULL", 0, 0),
-          const std::vector<ASTNode> &_children = {})
-      : text(_text), children(_children) {
-    if (text.file == "N/A") {
-      for (const auto &child : children) {
-        if (child.text.file != "N/A") {
-          text.file = child.text.file;
-          text.line = child.text.line;
-          text.col = child.text.col;
-          break;
-        }
-      }
-    }
-  }
+          const std::vector<ASTNode> &_children = {});
 
   /// Text has higher precedence than number of children which
   /// has higher precedence than any child. The i-th child has
   /// precedence over the (i + 1)-th.
   /// This is NOT necessarily a reduction order!
-  bool operator<(const ASTNode &_other) const noexcept {
-    if (text.text < _other.text.text) {
-      return true;
-    } else if (children.size() < _other.children.size()) {
-      return true;
-    } else if (children.size() > _other.children.size()) {
-      return false;
-    }
-    for (size_t i = 0; i < children.size(); ++i) {
-      if (children.at(i) < _other.children.at(i)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  bool operator<(const ASTNode &_other) const noexcept;
 
   /// True iff the text is equivalent and all the children are
   bool operator==(const ASTNode &_other) const noexcept;
 
   /// True iff the root text is _other
-  inline bool
-  operator==(const std::string &_other) const noexcept {
-    return text.text == _other;
-  }
+  bool operator==(const std::string &_other) const noexcept;
 
   /// True iff this node matches the other or any of its
   /// children do
@@ -203,19 +143,13 @@ struct ASTNode {
               const ASTNode &) const;
 
   /// Passthrough to children.empty
-  inline bool empty() const noexcept {
-    return children.empty();
-  }
+  bool empty() const noexcept;
 
   /// Passthrough to children.size
-  inline size_t size() const noexcept {
-    return children.size();
-  }
+  size_t size() const noexcept;
 
   /// Passthrough to children.at
-  inline ASTNode at(const size_t &_i) const {
-    return children.at(_i);
-  }
+  ASTNode at(const size_t &_i) const;
 
   /// Returns true iff _to_examine is of the form _form with
   /// free variables _free_variables (whose substitutions are
@@ -244,12 +178,8 @@ struct InferenceRule {
         consequence(_cons), proof(_proof) {
   }
 
-  inline bool
-  operator==(const InferenceRule &_other) const noexcept {
-    return consequence == _other.consequence &&
-           free_variables == _other.free_variables &&
-           requirements == _other.requirements;
-  }
+  /// Independent of proof
+  bool operator==(const InferenceRule &_other) const noexcept;
 
   /// The free variables over both the requirements and
   /// the consequence
@@ -275,11 +205,8 @@ struct InferenceRule {
       const noexcept;
 
   /// Silently returns none upon failure
-  inline std::optional<ASTNode> try_apply(
-      const std::vector<ASTNode> &_premises) const noexcept {
-    std::list<std::pair<ASTNode, ASTNode>> subs;
-    return try_apply(_premises, subs);
-  }
+  std::optional<ASTNode> try_apply(
+      const std::vector<ASTNode> &_premises) const noexcept;
 
   /// This applies ONCE to the largest subexpression and
   /// returns the result.
@@ -292,15 +219,9 @@ struct InferenceRule {
                         const ASTNode &_value) const noexcept;
 
   /// `replace`, but for a bunch of pairs in a row
-  inline InferenceRule
+  InferenceRule
   replace(const std::list<std::pair<ASTNode, ASTNode>> &_subs)
-      const noexcept {
-    InferenceRule out = *this;
-    for (const auto &p : _subs) {
-      out = out.replace(p.first, p.second);
-    }
-    return out;
-  }
+      const noexcept;
 
   /// A more general version of apply which operates on one
   /// argument at a time. Throws on match failure or if
@@ -315,100 +236,27 @@ struct InferenceRule {
                       const ASTNode &_value) const;
 
   /// Repeated partial_apply
-  inline std::optional<InferenceRule> partial_apply(
+  std::optional<InferenceRule> partial_apply(
       const std::list<std::pair<size_t, ASTNode>> &_args)
-      const noexcept {
-    std::list<size_t> removed_positions;
-    InferenceRule out = *this;
-    for (const auto &p : _args) {
-      size_t pos = p.first;
-      for (const auto &removed_pos : removed_positions) {
-        if (pos == removed_pos) {
-          return {};
-        } else if (pos > removed_pos) {
-          --pos;
-        }
-      }
-      removed_positions.push_back(p.first);
-
-      const auto res = out.partial_apply(pos, p.second);
-      if (res.has_value()) {
-        out = res.value();
-      } else {
-        return {};
-      }
-    }
-    return out;
-  }
+      const noexcept;
 
   /// Repeated partial instantiation
-  inline InferenceRule partial_instantiate(
+  InferenceRule partial_instantiate(
       const std::list<std::pair<ASTNode, ASTNode>> &_kv_pairs)
-      const {
-    InferenceRule out = *this;
-    for (const auto &p : _kv_pairs) {
-      out = out.partial_instantiate(p.first, p.second);
-    }
-    return out;
-  }
+      const;
 
   /// Create an ASTNode such that
   /// from_ASTNode(this->to_ASTNode()) == *this
-  inline ASTNode
-  to_ASTNode(const std::filesystem::path &_file,
-             const uintmax_t &_line,
-             const uintmax_t &_col) const noexcept {
-    ASTNode over_block(Token("OVER", _file, _line, _col));
-    for (const auto &fv : free_variables) {
-      over_block.children.push_back(fv);
-    }
-    return ASTNode(
-        Token("INFERENCE_RULE", _file, _line, _col),
-        {
-            over_block,
-            ASTNode(Token("GIVEN", _file, _line, _col),
-                    requirements),
-            ASTNode(Token("DEDUCE", _file, _line, _col),
-                    {consequence}),
-            ASTNode(Token("PROOF", _file, _line, _col),
-                    {proof.has_value()
-                         ? proof.value()
-                         : ASTNode(Token("NULL", _file, _line,
-                                         _col))}),
-        });
-  }
+  ASTNode to_ASTNode(const std::filesystem::path &_file,
+                     const uintmax_t &_line,
+                     const uintmax_t &_col) const noexcept;
 
   /// Helper
-  inline ASTNode to_ASTNode(const Token &_pos) const noexcept {
-    return to_ASTNode(_pos.file, _pos.line, _pos.col);
-  }
+  ASTNode to_ASTNode(const Token &_pos) const noexcept;
 
   /// Decode an ASTNode such that
   /// from_ASTNode(this->to_ASTNode()) == *this
-  inline static InferenceRule
-  from_ASTNode(const ASTNode &_from) {
-    assert(_from.size() == 4);
-    const auto over_block = _from.at(0);
-    const auto given_block = _from.at(1);
-    const auto deduce_block = _from.at(2);
-    assert(_from.at(3).text.text == "PROOF");
-    assert(_from.at(3).size() == 1);
-    const auto proof = _from.at(3).at(0);
-    assert(deduce_block.size() == 1);
-    assert(over_block.text.text == "OVER");
-    assert(given_block.text.text == "GIVEN");
-    assert(deduce_block.text.text == "DEDUCE");
-    std::set<ASTNode> fvs;
-    for (const auto &fv : over_block.children) {
-      fvs.insert(fv);
-    }
-    return InferenceRule(
-        fvs, given_block.children,
-        deduce_block.children.front(),
-        proof == ASTNode(Token(_from.text, "NULL"))
-            ? std::optional<ASTNode>()
-            : proof);
-  }
+  static InferenceRule from_ASTNode(const ASTNode &_from);
 
 protected:
   /// Get a list of all places where a rewrite would work in _t
@@ -473,14 +321,6 @@ public:
   std::list<std::pair<Token, Theorem>>
   get_all_facts() const noexcept;
 
-  /// Turns a 'by' block into an actual theorem
-  std::optional<Theorem> construct_proof(const ASTNode &_goal,
-                                         const ASTNode &_proof,
-                                         const Token &_name);
-
-  /// Throws an error if the given theorem is bunk
-  void check_proof(const Theorem &_thm);
-
   /// List everything
   void ls() const noexcept;
 
@@ -500,91 +340,31 @@ public:
            const std::string &_prefix) const noexcept;
 
   /// Push a frame
-  inline void
-  push(const std::set<ASTNode> &_generics = {}) noexcept {
-    frames.push_back(Frame{.generics = _generics});
-  }
+  void push(const std::set<ASTNode> &_generics = {}) noexcept;
 
-  /// Pop the most recent frame (if there is one)
-  inline void pop() {
-    if (frames.size() > 1) {
-      const auto popped = frames.back();
-      frames.pop_back();
+  /// Pop the most recent frame (if there is one), adding its
+  /// discoveries as rules WRT the current assumptions, FVs
+  void pop();
 
-      std::vector<ASTNode> frame_assumptions;
-      for (const auto &thm : popped.theorems) {
-        if (!thm.second.proof.has_value()) {
-          if (!thm.second.requirements.empty()) {
-            throw std::runtime_error(
-                "Assumption has non-empty antecedent: How did "
-                "you even do that?");
-          }
-          frame_assumptions.push_back(thm.second.consequence);
-        }
-      }
-      if (!popped.goals.empty()) {
-        std::cerr << "Unresolved goal(s) at end of frame: ";
-        bool first = true;
-        for (const auto &g : popped.goals) {
-          if (first) {
-            first = false;
-          } else {
-            std::cout << ", ";
-          }
-          std::cout << g;
-        }
-        std::cerr << '\n';
-        throw std::runtime_error(
-            "Unresolved goal(s) at end of frame");
-      }
-
-      for (const auto &goal : popped.closed_goals) {
-        add_theorem(
-            Token(goal.first.text, fresh_with_prefix("t")),
-            Theorem(popped.generics, frame_assumptions,
-                    goal.first, goal.second));
-      }
-    } else {
-      throw std::runtime_error(
-          "Attempted to pop global frame!");
-    }
-  }
+  /// Pop the most recent frame WITHOUT adding any of its
+  /// discoveries as rules
+  void abort_frame();
 
   /// Add a goal
-  inline void open_goal(const ASTNode &_goal) {
-    if (!has(_goal)) {
-      if (debug) {
-        std::cout << "Adding goal " << _goal << '\n';
-      }
-      frames.back().goals.push_front(_goal);
-    }
-  }
+  void open_goal(const ASTNode &_goal);
 
   /// Remove a goal (if it was present)
-  inline void close_goal(const ASTNode &_goal) {
-    if (debug) {
-      std::cout << "Dropping goal " << _goal << '\n';
-    }
-    std::erase_if(
-        frames.back().goals, [&](const ASTNode &_item) -> bool {
-          if (_item == _goal) {
-            frames.back().closed_goals.push_back(
-                {_item,
-                 get_theorem_by_value(_item).proof.value()});
-            return true;
-          }
-          return false;
-        });
-  }
+  void close_goal(const ASTNode &_goal);
 
-  /// Where all the data is stored
-  std::list<Frame> frames = {Frame()};
+  /// Get the goals of the current frame only
+  std::list<ASTNode> get_current_goals() const;
 
   /// If true, prints some extra info
   bool debug = false;
 
-  /// If true, checks every theorem as we add them
-  bool check = false;
+private:
+  /// Where all the data is stored
+  std::list<Frame> frames = {Frame()};
 };
 
 /// Print a theorem

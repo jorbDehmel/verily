@@ -2,7 +2,7 @@
   "name": "verily-language",
   "displayName": "Verily Syntax Highlighting",
   "description": "VSCode language support for Verily",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "repository": {
     "type": "git",
     "directory": "verily-highlighting",

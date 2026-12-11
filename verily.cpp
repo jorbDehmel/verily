@@ -62,7 +62,7 @@ int main(int argc, char *argv[]) {
     } else if (arg == "--inference-debug") {
       verily.im.debug = !verily.im.debug;
     } else if (arg == "--check") {
-      verily.im.check = !verily.im.check;
+      verily.check = !verily.check;
     } else if (arg == "--time") {
       time = !time;
     } else if (arg == "--json") {
@@ -90,7 +90,7 @@ int main(int argc, char *argv[]) {
 
   verily.meta_handler = [&](Verily &_c,
                             const ASTNode &_call) -> void {
-    const auto setting = _call.text.text;
+    const auto setting = _call.children.at(0).text.text;
 
     if (setting == "debug") {
       _c.debug = !_c.debug;
@@ -200,7 +200,11 @@ int main(int argc, char *argv[]) {
       bool is_running = true;
       while (!std::cin.eof() && is_running) {
         std::string line;
-        std::cout << "> ";
+
+        if (cur_statement.empty()) {
+          std::cout << "> ";
+        }
+
         std::getline(std::cin, line);
         if (!cur_statement.empty()) {
           cur_statement += '\n';
@@ -216,16 +220,17 @@ int main(int argc, char *argv[]) {
 
           try {
             verily.append_parse(cur_statement, fp);
-            const ASTNode global = verily.parse_and_process(fp);
 
-            for (const auto &stmt : global.children) {
-              if (stmt == "HELP") {
-                print_help();
-              } else if (stmt == "QUIT") {
-                is_running = false;
-                break;
-              } else if (stmt != "NULL") {
-                verily.process_statement(stmt, fp);
+            while (!verily.parser.ts.done()) {
+              const ASTNode global =
+                  verily.parse_and_process(fp);
+              for (const auto &stmt : global.children) {
+                if (stmt == "HELP") {
+                  print_help();
+                } else if (stmt == "QUIT") {
+                  is_running = false;
+                  break;
+                }
               }
             }
           } catch (std::runtime_error &_e) {

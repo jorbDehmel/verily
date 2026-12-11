@@ -1,4 +1,4 @@
-include "std.verily";
+include "std/std.verily";
 
 axiom 0_is_even:
   deduce is_even 0

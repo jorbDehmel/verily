@@ -1,4 +1,4 @@
-include "std.verily";
+include "std/std.verily";
 
 axiom mp:
   over p, q
@@ -9,26 +9,22 @@ axiom mp:
 axiom double_negation_introduction:
   over p
   given p
-  deduce not not p
+  deduce not (not p)
 ;
 
 axiom r4: deduce is_raining;
-axiom r5: deduce is_raining implies not is_sunny;
+axiom r5: deduce is_raining implies (not is_sunny);
 
 theorem:
   deduce not is_sunny
 by {
-  ls
-  fw r4 as a
-  ls
-  fw r5 as b
-  ls
-  fw mp on a, b
-  ls
+  fw r4 as have_is_raining
+  fw r5 as raining_impl_not_is_sunny
+  fw mp on have_is_raining, raining_impl_not_is_sunny
 }
 
 theorem:
-  deduce not not not is_sunny
+  deduce not (not (not is_sunny))
 by {
   fw r4 as a
   fw r5 as b

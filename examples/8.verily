@@ -1,6 +1,6 @@
--- Tests partial application
+-- Tests partial application and instantiation
 
-include "std.verily";
+include "std/std.verily";
 
 axiom mp: over a, b given a implies b, a deduce b;
 
@@ -17,6 +17,9 @@ by {
 
   -- Test partial instantiation while we're at it
   use beta as b on mp_alpha as mp_alpha_beta
+
+  -- The hint keyword lists all viable bw applications
+  hint
 
   -- Since mp_alpha_beta has no free variables, we can use bw
   bw mp_alpha_beta

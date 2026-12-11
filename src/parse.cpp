@@ -29,13 +29,28 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
   std::vector<ASTNode> out;
   _did_change = false;
 
-  for (size_t i = 0; i + w <= _t.size(); ++i) {
+  std::cout << "Parsing [";
+  for (const auto &t : _t) {
+    std::cout << ' ' << t;
+  }
+  std::cout << "]\nWRT rule " << _rule << '\n';
+
+  // TODO: Move window other direction
+  for (size_t i = 0; i < _t.size(); ++i) {
     std::optional<InferenceRule> r = _rule;
-    for (size_t arg = 0; arg < w && r.has_value(); ++arg) {
-      r = r.value().partial_apply(0, _t.at(arg));
+    for (size_t arg = 0;
+         arg < w && r.has_value() && i + arg < _t.size();
+         ++arg) {
+      std::cout << "Partially applying w/ arg "
+                << _t.at(i + arg) << " as 0 of " << r.value()
+                << '\n';
+      r = r.value().partial_apply(0, _t.at(i + arg));
+      if (!r.has_value()) {
+        std::cout << "Failure!\n";
+      }
     }
 
-    if (r.has_value()) {
+    if (r.has_value() && r->requirements.empty()) {
       // Successful application
       _did_change = true;
       out.push_back(r.value().consequence);
@@ -45,6 +60,12 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
       out.push_back(_t.at(i));
     }
   }
+
+  std::cout << "Reduced to [";
+  for (const auto &t : out) {
+    std::cout << ' ' << t;
+  }
+  std::cout << "]\n";
 
   return out;
 }
@@ -279,6 +300,33 @@ ASTNode Parser::parse_statement() {
     return ASTNode(Token(Token(tok, "THEOREM")),
                    {over_block, given_block, deduce_block,
                     proof, ASTNode(Token(pos, name))});
+  } else if (t == "sandbox") {
+    auto pos = ts.expect({":"});
+    ASTNode over_block(Token(pos, "OVER"));
+    if (ts.cur().text == "over") {
+      ts.next();
+      while (!ts.done() && ts.cur().text != "given" &&
+             ts.cur().text != "deduce") {
+        over_block.children.push_back(parse_expr());
+        while (ts.cur().text == ",") {
+          ts.next();
+        }
+      }
+    }
+    ASTNode given_block(Token(pos, "GIVEN"));
+    if (ts.cur().text == "given") {
+      ts.next();
+      while (!ts.done() && ts.cur().text != "deduce") {
+        given_block.children.push_back(parse_expr());
+        while (ts.cur().text == ",") {
+          ts.next();
+        }
+      }
+    }
+    pos = ts.expect({"by"});
+    const auto proof = parse_proof();
+    return ASTNode(Token(Token(tok, "SANDBOX")),
+                   {over_block, given_block, proof});
   }
 
   else {
@@ -542,6 +590,10 @@ ASTNode Parser::parse_proof() {
 
     else if (t == "sorry") {
       pf.children.push_back(ASTNode(Token(tok, "SORRY")));
+    }
+
+    else if (t == "hint") {
+      pf.children.push_back(ASTNode(Token(tok, "HINT")));
     }
 
     else if (t != ";") {

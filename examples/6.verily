@@ -1,5 +1,5 @@
 # Tets rw and sweep
-include "std.verily";
+include "std/std.verily";
 
 axiom times_zero:
   over A

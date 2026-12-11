@@ -1,6 +1,6 @@
 # Shenanigans
 
-option "require:std==0";
+option "require:std>=0";
 include "std/algebra/ring.verily";
 
 # For any ring, -(-t) == t
