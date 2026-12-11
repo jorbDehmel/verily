@@ -1,20 +1,18 @@
 #pragma once
 
-#include "inference.hpp"
 #include "packages.hpp"
 #include "parse.hpp"
+#include "trusted.hpp"
 #include <filesystem>
 #include <functional>
 #include <iostream>
+#include <vector>
 
-/// A filepath used when none is provided
-const static std::filesystem::path null_fp =
-    "NO_FP_GIVEN.verily";
-
-/// The core Verily management class
-class Core {
+/// Processes ASTNode commands and provides other creature
+/// comforts.
+class Verily {
 public:
-  Core(const bool &_debug = false) : debug(_debug) {
+  Verily(const bool &_debug = false) : debug(_debug) {
     parser.debug = _debug;
   }
 
@@ -62,23 +60,16 @@ public:
   /// Package manager
   PackageManager package_manager;
 
-  /// True iff an error occurred
-  bool saw_error = false;
-
   /// If true, prints some extra info
   bool debug = false;
-
-  /// If true, print time
-  bool time = false;
 
   /// The set of files to blacklist from visiting again
   std::set<std::filesystem::path> visited_files;
 
-  /// Called by 'setting' / 'option' statements. This is for
-  /// the CLI to handle.
-  std::function<void(Core &, const std::string &)>
-      handle_setting =
-          [](Core &, const std::string &_s) -> void {
-    std::cout << "Unhandled setting: " << _s << "\n";
+  /// Called by 'meta' / 'setting' / 'option' statements. This
+  /// is for the CLI to handle.
+  std::function<void(Verily &, const ASTNode &)> meta_handler =
+      [](Verily &, const ASTNode &_c) -> void {
+    std::cout << "Unhandled meta call: " << _c << "\n";
   };
 };

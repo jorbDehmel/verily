@@ -22,17 +22,7 @@ failure that come with it.
 and even `==` can be added via the `notation` keyword,
 **they don't do anything!** They are just ASTs! If you want them
 to do anything, you have to add that functionality
-axiomatically. There is only one exception:
-`syntactically_equivalent a b` is provable **iff** `a` is
-syntactically equivalent to `b` (and
-`not_syntactically_equivalent a b` likewise). I have made it
-purposefully verbose because you need to understand exactly what
-it is doing! It is not the same as `==` (which doesn't even
-exist by default). For instance, even if we have declared
-`a == b` axiomatically, we will never prove
-`syntactically_equivalent a b`, because the symbols `a` and `b`,
-regardless of what they may model, are not syntactically
-equivalent.
+axiomatically.
 
 This code is written for linux, but the core theorem prover will
 probably work no matter the platform. The package manager will
@@ -241,11 +231,15 @@ is legal!
 `fw ... on ... as ...` pattern-matches the given rule's
 antecedents with the provided arguments, then adds the result
 as a theorem. It never changes the goal. `fw ... at ...` works
-as mentioned above. `rw` has the same syntax as `fw`, but it
-can rewrite subexpressions instead of the entire subexpression.
-If you leave one or more arguments as `_`, the result will be
-a new rule taking in those arguments. This is called a partial
-application.
+as mentioned above. If you leave one or more arguments as `_`,
+the result will be a new rule taking in those arguments. This is
+called a partial application.
+
+`rw` has the same syntax as `fw`, but it can rewrite
+subexpressions instead of the entire subexpression. it is only
+usable when the rule has exactly one antecedent! If your rule
+has more than one antecedent, you can use partial application
+to get it down to one.
 
 `bw rule_name` pattern-matches the current goal with the
 consequent of the given rule, then adds all the resulting
@@ -332,21 +326,25 @@ You can manage verily versions via `hark --ls-versions`,
 `hark --set-version version`.
 
 To create a package, just make a folder with a file called
-`verily_package.txt` in it of form `name-version`. For example,
-see `./std`, which is a valid package.
+`verily_package.txt` containing text of the form `name-version`.
+For an example see `./std`.
 
 ## Vetoed Suggestions:
 
 - Alternative functional theorem / axiom syntax
 - Unified proof and "glue" syntax
 - `suppose` proof statements for adding axioms on the fly
+- Custom tactics
 
 ## Future
 
 - It might be useful to have a `hint` keyword that shows all
   possible backwards goal groups.
-- `sweep` calls should print the `fw`-only proofs they discover.
+- `sweep` calls should print the `fw`-only proofs they discover,
+  so that the user can remove the `sweep` call from their proof
 - The secondary proof checking system (for EG json) is *very*
   broken, and needs a complete rewrite.
 - A theorem database via EG `sqlite3` would be helpful for very
-  large projects
+  large projects. It would be more pragmatic to make this an
+  alternative CLI, rather than forcing all users to use
+  `sqlite3`.

@@ -41,7 +41,7 @@ std::ostream &operator<<(std::ostream &_strm,
                          const PackageVersion &_version);
 
 /// The current version of verily
-const PackageVersion version({0, 1, 2});
+const PackageVersion version({0, 1, 3});
 
 /// Manages packages
 class PackageManager {

@@ -1,8 +1,8 @@
 .PHONY:	clean docs format all test
 
 CPP = g++ -pedantic -Wall -std=c++20 -O3 -g
-HEADERS = src/parse.hpp src/inference.hpp src/core.hpp \
-	src/ast.hpp src/packages.hpp
+HEADERS = src/parse.hpp src/trusted.hpp src/packages.hpp \
+	src/cli.hpp
 
 OBJECTS = $(HEADERS:.hpp=.o)
 
@@ -12,6 +12,7 @@ install:	verily.out hark.out
 	echo 'y' | ./hark.out --purge
 	./hark.out --add-local-version .
 	./hark.out --add-local std
+	./hark.out --set-version `./hark.out --version`
 
 %.out:	%.o $(OBJECTS)
 	$(CPP) -o $@ $^

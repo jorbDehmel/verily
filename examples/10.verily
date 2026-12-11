@@ -1,0 +1,15 @@
+# Minimal test for mapping fw/bw proofs to fw-only ones during
+# checking
+
+axiom A_and_B_impl_C: given A, B deduce C;
+axiom C_impl_D: given C, deduce D;
+
+theorem have_D:
+  given A, B
+  deduce D
+by {
+  have A as have_A;
+  have B as have_B;
+  bw C_impl_D;
+  bw A_and_B_impl_C;
+}

@@ -1,0 +1,9 @@
+# Minimal test for notation parsing
+
+notation and:
+  over x, y
+  given x and y
+  deduce (and x y)
+;
+
+axiom: deduce flimbo and cronkus;

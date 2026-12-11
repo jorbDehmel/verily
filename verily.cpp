@@ -1,9 +1,8 @@
 /**
- * @brief CLI
+ * @brief CLI for verily
  */
 
-#include "src/core.hpp"
-#include "src/inference.hpp"
+#include "src/cli.hpp"
 #include "src/packages.hpp"
 #include "src/parse.hpp"
 #include <cassert>
@@ -14,6 +13,10 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+
+/// A filepath used when none is provided
+const static std::filesystem::path null_fp =
+    "NO_FP_GIVEN.verily";
 
 void print_help() {
   // clang-format off
@@ -46,9 +49,10 @@ void print_help() {
 int main(int argc, char *argv[]) {
   bool print_json = false;
   bool quiet = false;
+  bool time = false;
 
   std::filesystem::path fp = null_fp;
-  Core verily;
+  Verily verily;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
     if (arg == "--debug") {
@@ -60,7 +64,7 @@ int main(int argc, char *argv[]) {
     } else if (arg == "--check") {
       verily.im.check = !verily.im.check;
     } else if (arg == "--time") {
-      verily.time = !verily.time;
+      time = !time;
     } else if (arg == "--json") {
       print_json = !print_json;
     } else if (arg == "--quiet") {
@@ -84,46 +88,48 @@ int main(int argc, char *argv[]) {
     }
   }
 
-  verily.handle_setting =
-      [&](Core &_c, const std::string &_setting) -> void {
-    if (_setting == "debug") {
+  verily.meta_handler = [&](Verily &_c,
+                            const ASTNode &_call) -> void {
+    const auto setting = _call.text.text;
+
+    if (setting == "debug") {
       _c.debug = !_c.debug;
       _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
-    } else if (_setting == "json") {
+    } else if (setting == "json") {
       print_json = !print_json;
-    } else if (_setting == "time") {
-      verily.time = !verily.time;
-    } else if (_setting == "quiet") {
+    } else if (setting == "time") {
+      time = !time;
+    } else if (setting == "quiet") {
       quiet = !quiet;
     }
 
-    else if (_setting == "debug=true") {
+    else if (setting == "debug=true") {
       _c.debug = true;
       _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
-    } else if (_setting == "debug=false") {
+    } else if (setting == "debug=false") {
       _c.debug = false;
       _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
-    } else if (_setting == "json=true") {
+    } else if (setting == "json=true") {
       print_json = true;
-    } else if (_setting == "json=false") {
+    } else if (setting == "json=false") {
       print_json = false;
-    } else if (_setting == "time=true") {
-      verily.time = true;
-    } else if (_setting == "time=false") {
-      verily.time = false;
-    } else if (_setting == "time=quiet") {
+    } else if (setting == "time=true") {
+      time = true;
+    } else if (setting == "time=false") {
+      time = false;
+    } else if (setting == "time=quiet") {
       quiet = true;
-    } else if (_setting == "time=quiet") {
+    } else if (setting == "time=quiet") {
       quiet = false;
     }
 
-    else if (_setting.starts_with("require:")) {
+    else if (setting.starts_with("require:")) {
       // Can be of form "require:std>=0.1" or "require:std"
       const auto spec =
-          _setting.substr(std::string("require:").size());
+          setting.substr(std::string("require:").size());
       const auto start_of_op = spec.find_first_of("=<>");
       if (start_of_op == spec.npos) {
         if (!verily.package_manager.has(spec)) {
@@ -159,7 +165,7 @@ int main(int argc, char *argv[]) {
     }
 
     else if (!quiet) {
-      std::cout << "WARNING: Unknown setting " << _setting
+      std::cout << "WARNING: Unknown setting " << setting
                 << "\n";
     }
   };
@@ -168,20 +174,20 @@ int main(int argc, char *argv[]) {
   try {
     if (fp != null_fp) {
       // File mode
-      if (verily.time) {
+      if (time) {
         start = std::chrono::high_resolution_clock::now();
       }
       verily.do_file(fp);
-      if (verily.time) {
+      if (time) {
         stop = std::chrono::high_resolution_clock::now();
       }
     }
 
     else {
       // CLI mode
-      if (verily.time) {
+      if (time) {
         std::cout << "WARNING: Cannot time in CLI mode\n";
-        verily.time = false;
+        time = false;
       } else if (quiet) {
         std::cout
             << "WARNING: Cannot use '--quiet' in CLI mode\n";
@@ -246,7 +252,7 @@ int main(int argc, char *argv[]) {
 
   verily.ls();
 
-  if (verily.time) {
+  if (time) {
     const auto elapsed_us =
         std::chrono::duration_cast<std::chrono::microseconds>(
             stop - start)
@@ -264,8 +270,5 @@ int main(int argc, char *argv[]) {
     verily.json(f);
   }
 
-  if (verily.saw_error) {
-    return 5;
-  }
   return 0;
 }

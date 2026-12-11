@@ -1,5 +1,4 @@
 #include "parse.hpp"
-#include "ast.hpp"
 #include <cassert>
 #include <fstream>
 #include <initializer_list>
@@ -7,7 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 
-// If there are two in a row, they should be two seperate tokens
+// If there are two in a row, they should be two separate tokens
 const static std::set<char> singletons({'(', ')', '{', '}', '[',
                                         ']'});
 
@@ -18,6 +17,37 @@ const static std::set<char> operator_chars({
     '~', '@', '#',  '$', '%', '&', '*', '-',
     '+', '=', '\\', '|', '<', '>', '?', '/',
 });
+
+/**
+ * @brief Ignores the text of _t and attempts to apply _r using
+ * adjacent arguments of _t. This is NOT recursive!
+ */
+std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
+                                 const std::vector<ASTNode> &_t,
+                                 bool &_did_change) {
+  const size_t w = _rule.requirements.size();
+  std::vector<ASTNode> out;
+  _did_change = false;
+
+  for (size_t i = 0; i + w <= _t.size(); ++i) {
+    std::optional<InferenceRule> r = _rule;
+    for (size_t arg = 0; arg < w && r.has_value(); ++arg) {
+      r = r.value().partial_apply(0, _t.at(arg));
+    }
+
+    if (r.has_value()) {
+      // Successful application
+      _did_change = true;
+      out.push_back(r.value().consequence);
+      i += w - 1;
+    } else {
+      // No modification can be made
+      out.push_back(_t.at(i));
+    }
+  }
+
+  return out;
+}
 
 TokenStream lex_text(const std::string &_text,
                      const std::filesystem::path &_fp) {
@@ -139,10 +169,10 @@ ASTNode Parser::parse_statement() {
         Token(Token(tok, "INCLUDE")),
         {Token(written, written.text.substr(
                             1, written.text.size() - 2))});
-  } else if (t == "setting" || t == "option") {
+  } else if (t == "setting" || t == "option" || t == "meta") {
     const auto written = ts.cur_next();
     return ASTNode(
-        Token(Token(tok, "SETTING")),
+        Token(Token(tok, "META")),
         {Token(written, written.text.substr(
                             1, written.text.size() - 2))});
   } else if (t == "notation") {
@@ -362,11 +392,9 @@ ASTNode Parser::parse_expr_from_list(
     bool did_change = true;
     while (did_change) {
       did_change = false;
-      ASTNode tmp(Token(pos, "_"), {items});
-      const auto next = rule.apply_subexpr(tmp, did_change);
+      const auto next = apply_parse(rule, items, did_change);
       if (did_change) {
-        items.assign(next.children.begin(),
-                     next.children.end());
+        items = next;
       }
     }
 

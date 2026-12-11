@@ -1,14 +1,15 @@
-#include "core.hpp"
-#include "inference.hpp"
+#include "cli.hpp"
 #include "parse.hpp"
 #include <cassert>
-#include <chrono>
 #include <filesystem>
 #include <functional>
+#include <iostream>
+#include <optional>
 #include <string>
 #include <sys/types.h>
+#include <vector>
 
-void Core::json(std::ostream &_strm) const {
+void Verily::json(std::ostream &_strm) const {
   const std::function<void(const ASTNode &)> print_ast_json =
       [&](const ASTNode &_what) -> void {
     const auto t = _what.text;
@@ -92,7 +93,7 @@ void Core::json(std::ostream &_strm) const {
            "}\n";
 }
 
-void Core::process_statement(
+void Verily::process_statement(
     const ASTNode &_stmt,
     const std::filesystem::path &_cur_path) {
   if (debug) {
@@ -170,9 +171,8 @@ void Core::process_statement(
     do_file(written);
   }
 
-  else if (_stmt.text.text == "SETTING") {
-    const std::string t = _stmt.children.front().text.text;
-    handle_setting(*this, t);
+  else if (_stmt.text.text == "META") {
+    meta_handler(*this, _stmt);
   }
 
   else if (_stmt.text.text == "NOTATION") {
@@ -220,10 +220,7 @@ void Core::process_statement(
   }
 }
 
-void Core::do_file(const std::filesystem::path &_fp) {
-  const auto start_time =
-      std::chrono::high_resolution_clock::now();
-
+void Verily::do_file(const std::filesystem::path &_fp) {
   const auto actual_fp =
       package_manager.find(_fp, parser.ts.cur().file);
   if (debug) {
@@ -253,24 +250,18 @@ void Core::do_file(const std::filesystem::path &_fp) {
     parse_and_process(actual_fp);
   }
 
-  const auto stop_time =
-      std::chrono::high_resolution_clock::now();
-  if (debug || time) {
-    std::cout << "Finished file " << actual_fp << " in "
-              << std::chrono::duration_cast<
-                     std::chrono::microseconds>(stop_time -
-                                                start_time)
-                         .count() /
-                     1000.0
-              << " ms\n";
+  if (debug) {
+    std::cout << "Finished file " << actual_fp << "\n";
   }
 }
 
-void Core::ls() const noexcept {
-  std::cout << "All " << parser.order_of_operations.size()
-            << " active notations:\n";
-  for (const auto &p : parser.order_of_operations) {
-    std::cout << "  " << p.first << ": " << p.second << '\n';
+void Verily::ls() const noexcept {
+  if (!parser.order_of_operations.empty()) {
+    std::cout << "All " << parser.order_of_operations.size()
+              << " active notations:\n";
+    for (const auto &p : parser.order_of_operations) {
+      std::cout << "  " << p.first << ": " << p.second << '\n';
+    }
   }
 
   size_t n_axioms = 0;

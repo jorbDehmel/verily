@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ast.hpp"
+#include "trusted.hpp"
 
 /// Load the contents of a file to a string
 std::string load_file(const std::filesystem::path &_fp);
@@ -52,31 +52,7 @@ public:
 
   /// The order of operations (if you can believe it)
   std::list<std::pair<std::string, InferenceRule>>
-      order_of_operations = {
-          {"syntactically_equivalent",
-           InferenceRule(
-               {Token("A", "NULL", 0, 0),
-                Token("B", "NULL", 0, 0)},
-               {Token("syntactically_equivalent", "NULL", 0, 0),
-                Token("A", "NULL", 0, 0),
-                Token("B", "NULL", 0, 0)},
-               ASTNode(Token("syntactically_equivalent", "NULL",
-                             0, 0),
-                       {Token("A", "NULL", 0, 0),
-                        Token("B", "NULL", 0, 0)}))},
-          {"not_syntactically_equivalent",
-           InferenceRule(
-               {Token("A", "NULL", 0, 0),
-                Token("B", "NULL", 0, 0)},
-               {Token("not_syntactically_equivalent", "NULL", 0,
-                      0),
-                Token("A", "NULL", 0, 0),
-                Token("B", "NULL", 0, 0)},
-               ASTNode(Token("not_syntactically_equivalent",
-                             "NULL", 0, 0),
-                       {Token("A", "NULL", 0, 0),
-                        Token("B", "NULL", 0, 0)}))},
-  };
+      order_of_operations;
 
   /// Tokens which indicate that an expression is done
   std::set<std::string> expression_terminators = {
