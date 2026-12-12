@@ -6,7 +6,7 @@ HEADERS = src/parse.hpp src/trusted.hpp src/packages.hpp \
 
 OBJECTS = $(HEADERS:.hpp=.o)
 
-all:	$(OBJECTS) verily.out hark.out
+all:	$(OBJECTS) verily.out hark.out verily.o hark.o
 
 install:	verily.out hark.out
 	echo 'y' | ./hark.out --purge

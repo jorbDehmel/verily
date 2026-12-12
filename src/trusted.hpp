@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <sys/types.h>
+#include <variant>
 #include <vector>
 
 static_assert(__cplusplus >= 2020'00ULL,
@@ -160,6 +161,8 @@ struct ASTNode {
                       &_substitutions) const;
 };
 
+using Subs = std::list<std::pair<ASTNode, ASTNode>>;
+
 /// Prints an AST node as an S-expression
 std::ostream &operator<<(std::ostream &_strm,
                          const ASTNode &_node);
@@ -172,14 +175,14 @@ struct InferenceRule {
 
   InferenceRule(const std::set<ASTNode> &_fvs,
                 const std::vector<ASTNode> &_reqs,
-                const ASTNode &_cons,
-                const std::optional<ASTNode> &_proof = {})
+                const ASTNode &_cons)
       : free_variables(_fvs), requirements(_reqs),
-        consequence(_cons), proof(_proof) {
+        consequence(_cons) {
   }
 
   /// Independent of proof
-  bool operator==(const InferenceRule &_other) const noexcept;
+  bool operator==(const InferenceRule &_other) const noexcept =
+      default;
 
   /// The free variables over both the requirements and
   /// the consequence
@@ -192,17 +195,12 @@ struct InferenceRule {
   /// this theorem
   ASTNode consequence;
 
-  /// Either None if this is an axiom, or the AST which is the
-  /// theorem form of this rule.
-  std::optional<ASTNode> proof;
-
   /// Throws on failure
   ASTNode apply(const std::vector<ASTNode> &_premises) const;
 
   std::optional<ASTNode>
   try_apply(const std::vector<ASTNode> &_premises,
-            std::list<std::pair<ASTNode, ASTNode>> &_subs)
-      const noexcept;
+            Subs &_subs) const noexcept;
 
   /// Silently returns none upon failure
   std::optional<ASTNode> try_apply(
@@ -219,21 +217,7 @@ struct InferenceRule {
                         const ASTNode &_value) const noexcept;
 
   /// `replace`, but for a bunch of pairs in a row
-  InferenceRule
-  replace(const std::list<std::pair<ASTNode, ASTNode>> &_subs)
-      const noexcept;
-
-  /// A more general version of apply which operates on one
-  /// argument at a time. Throws on match failure or if
-  /// _position is out of range.
-  std::optional<InferenceRule>
-  partial_apply(const size_t &_position,
-                const ASTNode &_value) const noexcept;
-
-  /// Partial apply, but for generics instead of arguments.
-  InferenceRule
-  partial_instantiate(const ASTNode &_generic_to_replace,
-                      const ASTNode &_value) const;
+  InferenceRule replace(const Subs &_subs) const noexcept;
 
   /// Repeated partial_apply
   std::optional<InferenceRule> partial_apply(
@@ -241,9 +225,8 @@ struct InferenceRule {
       const noexcept;
 
   /// Repeated partial instantiation
-  InferenceRule partial_instantiate(
-      const std::list<std::pair<ASTNode, ASTNode>> &_kv_pairs)
-      const;
+  InferenceRule
+  partial_instantiate(const Subs &_kv_pairs) const;
 
   /// Create an ASTNode such that
   /// from_ASTNode(this->to_ASTNode()) == *this
@@ -258,6 +241,18 @@ struct InferenceRule {
   /// from_ASTNode(this->to_ASTNode()) == *this
   static InferenceRule from_ASTNode(const ASTNode &_from);
 
+  /// A more general version of apply which operates on one
+  /// argument at a time. Throws on match failure or if
+  /// _position is out of range.
+  std::optional<InferenceRule>
+  partial_apply(const size_t &_position,
+                const ASTNode &_value) const noexcept;
+
+  /// Partial apply, but for generics instead of arguments.
+  InferenceRule
+  partial_instantiate(const ASTNode &_generic_to_replace,
+                      const ASTNode &_value) const;
+
 protected:
   /// Get a list of all places where a rewrite would work in _t
   std::list<std::list<size_t>> get_rewrite_locations(
@@ -268,53 +263,118 @@ protected:
 /// Print a rule
 std::ostream &operator<<(std::ostream &, const InferenceRule &);
 
+/// {} is assumption, otherwise must be a rule application
+using Proof =
+    std::variant<struct ApplicationStep,
+                 struct InstantiationStep, struct RewriteStep,
+                 struct Assumption>;
+
+///
+struct ApplicationStep {
+  /// The rule beforehand
+  InferenceRule r;
+
+  /// Proof of the rule
+  std::shared_ptr<Proof> r_pf;
+
+  /// Which antecedent it targets
+  size_t arg_index;
+
+  /// What the rule was applied to
+  ASTNode arg;
+
+  /// Proof of the arg
+  std::shared_ptr<Proof> arg_pf;
+};
+
+///
+struct RewriteStep {
+  /// The rule to be used
+  InferenceRule r;
+
+  /// Proof of the rule
+  std::shared_ptr<Proof> r_pf;
+
+  /// What the rule was applied to
+  ASTNode arg;
+
+  /// Proof of the arg
+  std::shared_ptr<Proof> arg_pf;
+};
+
+///
+struct InstantiationStep {
+  /// The rule beforehand
+  InferenceRule r;
+
+  /// Proof of the rule
+  std::shared_ptr<Proof> r_pf;
+
+  /// Which free variable was replaced
+  ASTNode fv;
+
+  /// The thing the fv was replaced by
+  ASTNode replacement;
+};
+
+///
+struct Assumption {
+  /// The thing assumed
+  InferenceRule value;
+};
+
 /// A maker of inferences. It takes rules and axioms and deduces
 /// theorems
 class InferenceMaker {
 public:
-  /// A theorem is a rule without antecedents or generics
-  using Theorem = InferenceRule;
+  /// A fact (with proof)
+  struct Theorem {
+    /// The thing that is known
+    InferenceRule thm;
+
+    /// How it is known
+    std::shared_ptr<Proof> pf;
+  };
 
   /// Keeps all the info
   struct Frame {
     /// Generics
     std::set<ASTNode> generics;
 
-    /// Statements which are known to be true
+    /// Statements which are known to be true (and proofs)
     std::map<Token, Theorem> theorems;
 
     /// Statements currently being proven
     std::list<ASTNode> goals;
 
-    /// (goal, pf): Goals which have already been proven
-    std::list<std::pair<ASTNode, ASTNode>> closed_goals;
+    /// A list of 3-tuples, each of which is (goal,
+    /// pending_proof_of, fw_rule), where pending_proof_of is a
+    /// list of later goals whose proof must be inserted.
+    std::list<
+        std::tuple<ASTNode, std::vector<ASTNode>, Theorem>>
+        pending_goals;
   };
 
   /// Apply, but backwards.
   void backward_apply(const Token &_rule_name,
-                      const InferenceRule &_rule,
+                      const Theorem &_rule,
                       const ASTNode &_goal);
-
-  /// True iff we have already proven _what (EG if it is present
-  /// in this or any parent frame as the consequence of a rule
-  /// without antecedents or generics)
-  bool has(const ASTNode &_what) const noexcept;
 
   /// Adds an axiomatic (EG not generic, no antecedents) AST
   /// without proof
   void add_assumption(const Token &_name,
                       const ASTNode &_what) noexcept;
 
-  /// Adds a theorem
-  const Theorem add_theorem(const Token &_name,
-                            const Theorem &_thm);
+  /// Adds a rule without proof
+  void add_assumption(const Token &_name,
+                      const InferenceRule &_what) noexcept;
 
   /// Gets a theorem by name
-  const Theorem
-  get_theorem_by_name(const std::string &_name) const;
+  Theorem get_theorem_by_name(const std::string &_name) const;
 
   /// Gets a theorem by theorem
-  const Theorem get_theorem_by_value(const ASTNode &_thm) const;
+  std::optional<Theorem>
+  get_theorem_by_value(const ASTNode &_thm) const noexcept;
 
   /// Get all facts from all existing frames. Returns a list of
   /// 2-tuples (name, theorem)
@@ -323,10 +383,6 @@ public:
 
   /// List everything
   void ls() const noexcept;
-
-  /// True iff there exists a theorem or rule with the given
-  /// name
-  bool name_is_used(const std::string &_name) const noexcept;
 
   /// Return _prefix + to_string(i), where i is the smallest
   /// integer where the result is unique
@@ -353,16 +409,40 @@ public:
   /// Add a goal
   void open_goal(const ASTNode &_goal);
 
-  /// Remove a goal (if it was present)
-  void close_goal(const ASTNode &_goal);
-
   /// Get the goals of the current frame only
   std::list<ASTNode> get_current_goals() const;
+
+  ///
+  void name_theorem(const ASTNode &_thm, const Token &_name);
+
+  ///
+  void duplicate_theorem(const Token &_existing_name,
+                         const Token &_new_name);
+
+  ///
+  void rewrite(const Token &_rule_name, const Token &_target,
+               const Token &_as);
+
+  ///
+  void partially_instantiate(const Token &_rule_name,
+                             const ASTNode &_fv_to_replace,
+                             const ASTNode &_replace_with,
+                             const Token &_as);
+
+  ///
+  void partially_apply(const Token &_rule_name,
+                       const size_t &_arg_index,
+                       const Token &_arg_name,
+                       const Token &_as);
 
   /// If true, prints some extra info
   bool debug = false;
 
 private:
+  /// Adds a theorem
+  const Theorem add_theorem(const Token &_name,
+                            const Theorem &_thm);
+
   /// Where all the data is stored
   std::list<Frame> frames = {Frame()};
 };
@@ -370,3 +450,8 @@ private:
 /// Print a theorem
 std::ostream &operator<<(std::ostream &,
                          const InferenceMaker::Theorem &);
+
+/// Returns substitutions which cause _to_freshen to not
+/// conflict with _against
+Subs freshen(const std::set<ASTNode> &_to_freshen,
+             const std::set<ASTNode> &_against);

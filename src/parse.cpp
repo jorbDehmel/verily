@@ -29,11 +29,11 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
   std::vector<ASTNode> out;
   _did_change = false;
 
-  std::cout << "Parsing [";
-  for (const auto &t : _t) {
-    std::cout << ' ' << t;
-  }
-  std::cout << "]\nWRT rule " << _rule << '\n';
+  // std::cout << "Parsing [";
+  // for (const auto &t : _t) {
+  //   std::cout << ' ' << t;
+  // }
+  // std::cout << "]\nWRT rule " << _rule << '\n';
 
   // TODO: Move window other direction
   for (size_t i = 0; i < _t.size(); ++i) {
@@ -41,13 +41,13 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
     for (size_t arg = 0;
          arg < w && r.has_value() && i + arg < _t.size();
          ++arg) {
-      std::cout << "Partially applying w/ arg "
-                << _t.at(i + arg) << " as 0 of " << r.value()
-                << '\n';
+      // std::cout << "Partially applying w/ arg "
+      //           << _t.at(i + arg) << " as 0 of " << r.value()
+      //           << '\n';
       r = r.value().partial_apply(0, _t.at(i + arg));
-      if (!r.has_value()) {
-        std::cout << "Failure!\n";
-      }
+      // if (!r.has_value()) {
+      //   std::cout << "Failure!\n";
+      // }
     }
 
     if (r.has_value() && r->requirements.empty()) {
@@ -61,11 +61,11 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
     }
   }
 
-  std::cout << "Reduced to [";
-  for (const auto &t : out) {
-    std::cout << ' ' << t;
-  }
-  std::cout << "]\n";
+  // std::cout << "Reduced to [";
+  // for (const auto &t : out) {
+  //   std::cout << ' ' << t;
+  // }
+  // std::cout << "]\n";
 
   return out;
 }
@@ -578,10 +578,13 @@ ASTNode Parser::parse_proof() {
       }
       ts.expect({"on"});
       const auto rule_name = ts.cur_next();
-      ts.expect({"as"});
-      const auto new_name = ts.cur_next();
-      pf.children.push_back(ASTNode(
-          Token(tok, "USE"), {vk_pairs, rule_name, new_name}));
+      ASTNode as(Token(rule_name, "AS"));
+      if (ts.cur().text == "as") {
+        ts.expect({"as"});
+        as.children.push_back(ts.cur_next());
+      }
+      pf.children.push_back(ASTNode(Token(tok, "USE"),
+                                    {vk_pairs, rule_name, as}));
     }
 
     else if (t == "ls") {

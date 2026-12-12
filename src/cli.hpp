@@ -55,9 +55,8 @@ public:
   void ls() const noexcept;
 
   /// Turns a 'by' block into an actual theorem
-  std::optional<InferenceMaker::Theorem>
-  process_proof(const ASTNode &_goal, const ASTNode &_proof,
-                const Token &_name);
+  void process_proof(const ASTNode &_goal,
+                     const ASTNode &_proof, const Token &_name);
 
   /// Throws an error if the given theorem is bunk
   void check_proof(const InferenceMaker::Theorem &_thm);
@@ -70,9 +69,6 @@ public:
 
   /// If true, prints some extra info
   bool debug = false;
-
-  /// If true, uses secondary proof checking
-  bool check = false;
 
   /// The set of files to blacklist from visiting again
   std::set<std::filesystem::path> visited_files;

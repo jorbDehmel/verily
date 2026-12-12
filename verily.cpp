@@ -50,6 +50,7 @@ int main(int argc, char *argv[]) {
   bool print_json = false;
   bool quiet = false;
   bool time = false;
+  bool check = true;
 
   std::filesystem::path fp = null_fp;
   Verily verily;
@@ -62,7 +63,7 @@ int main(int argc, char *argv[]) {
     } else if (arg == "--inference-debug") {
       verily.im.debug = !verily.im.debug;
     } else if (arg == "--check") {
-      verily.check = !verily.check;
+      check = !check;
     } else if (arg == "--time") {
       time = !time;
     } else if (arg == "--json") {
@@ -253,6 +254,13 @@ int main(int argc, char *argv[]) {
     std::cout << "Near " << t.file << ":" << t.line << "."
               << t.col << '\n';
     throw _e;
+  }
+
+  if (check) {
+    for (const auto &t : verily.im.get_all_facts()) {
+      verily.check_proof(t.second);
+      std::cout << "Verified " << t.first << '\n';
+    }
   }
 
   verily.ls();

@@ -2,12 +2,32 @@
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
+#include <functional>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/types.h>
+#include <variant>
 #include <vector>
+
+template <typename T>
+Subs freshen(const std::set<ASTNode> &_to_freshen,
+             const T &_against) {
+  Subs out;
+  for (const auto &v : _to_freshen) {
+    auto tmp = v;
+    while (_against.contains(tmp) ||
+           _to_freshen.contains(tmp)) {
+      tmp = ASTNode(Token(tmp.text, "prime"), {tmp});
+    }
+    if (tmp != v) {
+      out.push_back({v, tmp});
+    }
+  }
+  return out;
+}
 
 bool Token::operator==(const Token &_other) const noexcept {
   return text == _other.text;
@@ -105,22 +125,14 @@ bool ASTNode::operator==(
   return text.text == _other;
 }
 
-bool InferenceRule::operator==(
-    const InferenceRule &_other) const noexcept {
-  return consequence == _other.consequence &&
-         free_variables == _other.free_variables &&
-         requirements == _other.requirements;
-}
-
 std::optional<ASTNode> InferenceRule::try_apply(
     const std::vector<ASTNode> &_premises) const noexcept {
-  std::list<std::pair<ASTNode, ASTNode>> subs;
+  Subs subs;
   return try_apply(_premises, subs);
 }
 
-InferenceRule InferenceRule::replace(
-    const std::list<std::pair<ASTNode, ASTNode>> &_subs)
-    const noexcept {
+InferenceRule
+InferenceRule::replace(const Subs &_subs) const noexcept {
   InferenceRule out = *this;
   for (const auto &p : _subs) {
     out = out.replace(p.first, p.second);
@@ -155,8 +167,7 @@ std::optional<InferenceRule> InferenceRule::partial_apply(
 }
 
 InferenceRule InferenceRule::partial_instantiate(
-    const std::list<std::pair<ASTNode, ASTNode>> &_kv_pairs)
-    const {
+    const Subs &_kv_pairs) const {
   InferenceRule out = *this;
   for (const auto &p : _kv_pairs) {
     out = out.partial_instantiate(p.first, p.second);
@@ -179,11 +190,6 @@ ASTNode InferenceRule::to_ASTNode(
                   requirements),
           ASTNode(Token("DEDUCE", _file, _line, _col),
                   {consequence}),
-          ASTNode(Token("PROOF", _file, _line, _col),
-                  {proof.has_value()
-                       ? proof.value()
-                       : ASTNode(Token("NULL", _file, _line,
-                                       _col))}),
       });
 }
 
@@ -198,9 +204,6 @@ InferenceRule::from_ASTNode(const ASTNode &_from) {
   const auto over_block = _from.at(0);
   const auto given_block = _from.at(1);
   const auto deduce_block = _from.at(2);
-  assert(_from.at(3).text.text == "PROOF");
-  assert(_from.at(3).size() == 1);
-  const auto proof = _from.at(3).at(0);
   assert(deduce_block.size() == 1);
   assert(over_block.text.text == "OVER");
   assert(given_block.text.text == "GIVEN");
@@ -209,30 +212,8 @@ InferenceRule::from_ASTNode(const ASTNode &_from) {
   for (const auto &fv : over_block.children) {
     fvs.insert(fv);
   }
-  return InferenceRule(
-      fvs, given_block.children, deduce_block.children.front(),
-      proof == ASTNode(Token(_from.text, "NULL"))
-          ? std::optional<ASTNode>()
-          : proof);
-}
-
-/// Rename variables of _to_freshen such that none of them are
-/// (a) variables of _against, and (b) functions of _sigma.
-/// _unfreshening_subs is set such that the result can be
-/// converted back with it.
-InferenceRule freshen(const InferenceRule &_to_freshen,
-                      const ASTNode &_against) {
-  InferenceRule out = _to_freshen;
-  for (const auto &v : _to_freshen.free_variables) {
-    auto tmp = v;
-    while (_against.contains(tmp)) {
-      tmp = ASTNode(Token(tmp.text, "prime"), {tmp});
-    }
-    if (tmp != v) {
-      out = out.replace(v, ASTNode(tmp));
-    }
-  }
-  return out;
+  return InferenceRule(fvs, given_block.children,
+                       deduce_block.children.front());
 }
 
 Token TokenStream::expect(std::set<std::string> what) {
@@ -313,9 +294,8 @@ ASTNode::replace(const ASTNode &_to_replace,
   return out;
 }
 
-ASTNode ASTNode::replace(
-    const std::list<std::pair<ASTNode, ASTNode>> &_replacements)
-    const noexcept {
+ASTNode
+ASTNode::replace(const Subs &_replacements) const noexcept {
   for (const auto &p : _replacements) {
     if (*this == p.first) {
       return p.second;
@@ -344,8 +324,7 @@ std::ostream &operator<<(std::ostream &_strm,
 
 bool ASTNode::is_of_form(const ASTNode &_form,
                          std::set<ASTNode> &_free_variables,
-                         std::list<std::pair<ASTNode, ASTNode>>
-                             &_substitutions) const {
+                         Subs &_substitutions) const {
   for (const auto &p : _substitutions) {
     if (p.first == _form) {
       return *this == p.second;
@@ -370,10 +349,91 @@ bool ASTNode::is_of_form(const ASTNode &_form,
   return true;
 }
 
+ASTNode InferenceRule::apply(
+    const std::vector<ASTNode> &_premises) const {
+  const auto res = try_apply(_premises);
+  if (!res.has_value()) {
+    std::cerr << "Failed to apply " << *this << " to premises";
+    for (const auto &p : _premises) {
+      std::cerr << ' ' << p;
+    }
+    std::cerr << '\n';
+    throw std::runtime_error("Malformed rule application");
+  }
+  return res.value();
+}
+
+std::ostream &operator<<(std::ostream &_strm,
+                         const InferenceRule &_thm) {
+  if (!_thm.free_variables.empty()) {
+    _strm << "For all {";
+    bool first = true;
+    for (const auto &fv : _thm.free_variables) {
+      if (first) {
+        first = false;
+      } else {
+        _strm << ", ";
+      }
+      _strm << fv;
+    }
+    _strm << "}: ";
+  }
+
+  if (!_thm.requirements.empty()) {
+    bool first = true;
+    for (const auto &premise : _thm.requirements) {
+      if (first) {
+        first = false;
+      } else {
+        _strm << ", ";
+      }
+      _strm << premise;
+    }
+    std::cout << " ";
+  }
+
+  _strm << "|- " << _thm.consequence;
+  return _strm;
+}
+
+// TODO: Fix freshening!
+std::optional<InferenceRule> InferenceRule::partial_apply(
+    const size_t &_position,
+    const ASTNode &_value) const noexcept {
+  InferenceRule out;
+
+  Subs subs;
+  for (const auto &fv : free_variables) {
+    ASTNode to_add = fv;
+    while (_value.contains(to_add)) {
+      to_add = ASTNode(Token(to_add.text, "prime"), {to_add});
+    }
+    if (fv != to_add) {
+      subs.push_back({fv, to_add});
+    }
+    out.free_variables.insert(to_add);
+  }
+
+  if (_position >= requirements.size() ||
+      !_value.is_of_form(requirements.at(_position),
+                         out.free_variables, subs)) {
+    return {};
+  }
+
+  for (size_t i = 0; i < requirements.size(); ++i) {
+    if (i != _position) {
+      out.requirements.push_back(
+          requirements.at(i).replace(subs));
+    }
+  }
+  out.consequence = consequence.replace(subs);
+  return out;
+}
+
+// TODO: Fix freshening
 std::optional<ASTNode>
 InferenceRule::try_apply(const std::vector<ASTNode> &_premises,
-                         std::list<std::pair<ASTNode, ASTNode>>
-                             &_subs) const noexcept {
+                         Subs &_subs) const noexcept {
   if (_premises.size() != requirements.size()) {
     return {};
   }
@@ -421,96 +481,6 @@ InferenceRule::try_apply(const std::vector<ASTNode> &_premises,
   return cons.replace(_subs);
 }
 
-ASTNode InferenceRule::apply(
-    const std::vector<ASTNode> &_premises) const {
-  const auto res = try_apply(_premises);
-  if (!res.has_value()) {
-    std::cerr << "Failed to apply " << *this << " to premises";
-    for (const auto &p : _premises) {
-      std::cerr << ' ' << p;
-    }
-    std::cerr << '\n';
-    throw std::runtime_error("Malformed rule application");
-  }
-  return res.value();
-}
-
-std::ostream &operator<<(std::ostream &_strm,
-                         const InferenceRule &_thm) {
-  if (!_thm.free_variables.empty()) {
-    _strm << "For all {";
-    bool first = true;
-    for (const auto &fv : _thm.free_variables) {
-      if (first) {
-        first = false;
-      } else {
-        _strm << ", ";
-      }
-      _strm << fv;
-    }
-    _strm << "}: ";
-  }
-
-  if (!_thm.requirements.empty()) {
-    bool first = true;
-    for (const auto &premise : _thm.requirements) {
-      if (first) {
-        first = false;
-      } else {
-        _strm << ", ";
-      }
-      _strm << premise;
-    }
-    std::cout << " ";
-  }
-
-  _strm << "|- " << _thm.consequence;
-  if (_thm.proof.has_value()) {
-    _strm << " (by " << _thm.proof.value() << ")";
-  } else {
-    _strm << " (axiom)";
-  }
-  return _strm;
-}
-
-// TODO: Fix freshening!
-std::optional<InferenceRule> InferenceRule::partial_apply(
-    const size_t &_position,
-    const ASTNode &_value) const noexcept {
-  InferenceRule out;
-  std::list<std::pair<ASTNode, ASTNode>> subs;
-  for (const auto &fv : free_variables) {
-    ASTNode to_add = fv;
-    while (_value.contains(to_add)) {
-      to_add = ASTNode(Token(to_add.text, "prime"), {to_add});
-    }
-    if (fv != to_add) {
-      subs.push_back({fv, to_add});
-    }
-    out.free_variables.insert(to_add);
-  }
-  if (_position >= requirements.size() ||
-      !_value.is_of_form(requirements.at(_position),
-                         out.free_variables, subs)) {
-    return {};
-  }
-  for (size_t i = 0; i < requirements.size(); ++i) {
-    if (i != _position) {
-      out.requirements.push_back(
-          requirements.at(i).replace(subs));
-    }
-  }
-  out.consequence = consequence.replace(subs);
-  out.proof =
-      ASTNode(Token(_value.text, "PARTIAL_APPLY"),
-              {
-                  to_ASTNode(_value.text),
-                  Token(_value.text, std::to_string(_position)),
-                  _value,
-              });
-  return out;
-}
-
 InferenceRule InferenceRule::partial_instantiate(
     const ASTNode &_generic_to_replace,
     const ASTNode &_value) const {
@@ -520,8 +490,7 @@ InferenceRule InferenceRule::partial_instantiate(
   }
 
   InferenceRule out;
-  std::list<std::pair<ASTNode, ASTNode>> subs = {
-      {_generic_to_replace, _value}};
+  Subs subs = {{_generic_to_replace, _value}};
   for (const auto &fv : free_variables) {
     ASTNode to_add = fv;
     while (_value.contains(to_add)) {
@@ -542,12 +511,6 @@ InferenceRule InferenceRule::partial_instantiate(
     out.requirements.push_back(requirement.replace(subs));
   }
   out.consequence = consequence.replace(subs);
-  out.proof = ASTNode(Token(_value.text, "PARTIAL_INSTANTIATE"),
-                      {
-                          to_ASTNode(_value.text),
-                          _generic_to_replace,
-                          _value,
-                      });
   return out;
 }
 
@@ -613,7 +576,8 @@ ASTNode InferenceRule::rewrite(const ASTNode &_upon,
         "Cannot use rule with > 1 antecedents in rewrite!");
   }
 
-  const auto fresh = freshen(*this, _upon);
+  const auto freshening = freshen(free_variables, _upon);
+  const auto fresh = replace(freshening);
   const auto res = fresh.get_rewrite_locations(_upon, {});
   if (res.size() == 0) {
     throw std::runtime_error("Failed rewrite");
@@ -629,7 +593,7 @@ ASTNode InferenceRule::rewrite(const ASTNode &_upon,
         "Internal error: Invalid rewrite position!");
   }
 
-  std::list<std::pair<ASTNode, ASTNode>> subs;
+  Subs subs;
   const auto application_res =
       fresh.try_apply({input.value()}, subs);
 
@@ -647,7 +611,7 @@ InferenceRule::get_rewrite_locations(
     const ASTNode &_t,
     const std::list<size_t> &_cur_pos) const {
   std::list<std::list<size_t>> out;
-  std::list<std::pair<ASTNode, ASTNode>> subs;
+  Subs subs;
   const auto application_res = try_apply({_t}, subs);
   if (application_res.has_value()) {
     out.push_back(_cur_pos);
@@ -665,8 +629,7 @@ InferenceRule::get_rewrite_locations(
   return out;
 }
 
-const InferenceMaker::Theorem
-InferenceMaker::get_theorem_by_name(
+InferenceMaker::Theorem InferenceMaker::get_theorem_by_name(
     const std::string &_name) const {
   for (auto rit = frames.rbegin(); rit != frames.rend();
        ++rit) {
@@ -679,40 +642,32 @@ InferenceMaker::get_theorem_by_name(
   throw std::runtime_error("Unknown theorem '" + _name + "'");
 }
 
-const InferenceMaker::Theorem
+std::optional<InferenceMaker::Theorem>
 InferenceMaker::get_theorem_by_value(
-    const ASTNode &_thm) const {
+    const ASTNode &_thm) const noexcept {
   for (auto rit = frames.rbegin(); rit != frames.rend();
        ++rit) {
     for (const auto &p : rit->theorems) {
-      if (p.second.free_variables.empty() &&
-          p.second.requirements.empty() &&
-          p.second.consequence == _thm) {
+      if (p.second.thm.free_variables.empty() &&
+          p.second.thm.requirements.empty() &&
+          p.second.thm.consequence == _thm) {
         return p.second;
       }
     }
   }
-  std::cerr << "Offender: " << _thm << '\n';
-  throw std::runtime_error("Failed to find theorem");
-}
-
-bool InferenceMaker::has(const ASTNode &_what) const noexcept {
-  for (auto rit = frames.rbegin(); rit != frames.rend();
-       ++rit) {
-    for (const auto &p : rit->theorems) {
-      if (p.second.consequence == _what &&
-          p.second.requirements.empty()) {
-        return true;
-      }
-    }
-  }
-  return false;
+  return {};
 }
 
 void InferenceMaker::add_assumption(
     const Token &_name, const ASTNode &_what) noexcept {
+  return add_assumption(_name, InferenceRule({}, {}, _what));
+}
+
+void InferenceMaker::add_assumption(
+    const Token &_name, const InferenceRule &_what) noexcept {
   const Token name = Token(_name, fix_name(_name.text, "h"));
-  frames.back().theorems[name] = Theorem({}, {}, _what, {});
+  add_theorem(_name, Theorem(_what, std::make_shared<Proof>(
+                                        Assumption(_what))));
   if (debug) {
     std::cout << "Added assumption: " << _what << "\n\n";
   }
@@ -721,9 +676,17 @@ void InferenceMaker::add_assumption(
 const InferenceMaker::Theorem
 InferenceMaker::add_theorem(const Token &_name,
                             const Theorem &_thm) {
-  const Token name = Token(_name, fix_name(_name.text, "t"));
-  frames.back().theorems[name] = _thm;
-  close_goal(_thm.consequence);
+  frames.back().theorems[_name] = _thm;
+
+  // erase goal (if present)
+  if (_thm.thm.requirements.empty() &&
+      _thm.thm.free_variables.empty()) {
+    std::erase_if(frames.back().goals,
+                  [&](const ASTNode &entry) {
+                    return entry == _thm.thm.consequence;
+                  });
+  }
+
   if (debug) {
     std::cout << "Derived theorem " << _thm << "\n\n";
   }
@@ -731,17 +694,17 @@ InferenceMaker::add_theorem(const Token &_name,
 }
 
 void InferenceMaker::backward_apply(const Token &_name,
-                                    const InferenceRule &_rule,
+                                    const Theorem &_rule,
                                     const ASTNode &_goal) {
   // If _what is of the form of the implication of the rule
-  auto free_variables = _rule.free_variables;
-  std::list<std::pair<ASTNode, ASTNode>> substitutions;
-  if (_goal.is_of_form(_rule.consequence, free_variables,
-                       substitutions)) {
-    if (!free_variables.empty()) {
+  const auto rule = _rule.thm;
+  auto fvs = rule.free_variables;
+  Subs subs;
+  if (_goal.is_of_form(rule.consequence, fvs, subs)) {
+    if (!fvs.empty()) {
       if (debug) {
         std::cout << "Remaining FVs:";
-        for (const auto &fv : free_variables) {
+        for (const auto &fv : fvs) {
           std::cout << ' ' << fv;
         }
         std::cout << ", skipping " << _rule << " when WTS "
@@ -757,30 +720,30 @@ void InferenceMaker::backward_apply(const Token &_name,
 
     std::vector<ASTNode> replaced_requirements;
     std::vector<ASTNode> partial_subproofs;
-    for (const auto &to_prove_schema : _rule.requirements) {
-      const auto to_prove =
-          to_prove_schema.replace(substitutions);
+    for (const auto &to_prove_schema : rule.requirements) {
+      const auto to_prove = to_prove_schema.replace(subs);
       replaced_requirements.push_back(to_prove);
       partial_subproofs.push_back(
           ASTNode(Token(_name, "THEOREM"),
                   {to_prove, Token(_name, "REPLACE_ME")}));
     }
 
-    Theorem t(
-        {}, {}, _goal,
-        ASTNode(
-            Token(_name, "THEOREM"),
-            {_goal, ASTNode(Token(_name, "APPLICATION"),
-                            {_rule.to_ASTNode(_name),
-                             ASTNode(Token(_name, "_"),
-                                     {partial_subproofs})})}));
-    add_theorem(Token(_name, fresh_with_prefix("bw")), t);
-
     assert(replaced_requirements.size() ==
-           _rule.requirements.size());
+           rule.requirements.size());
 
-    // These are our new goals
-    close_goal(_goal);
+    // Add as pending goal
+    if (!replaced_requirements.empty()) {
+      frames.back().pending_goals.push_back(
+          {_goal, replaced_requirements, _rule});
+    }
+
+    // Remove non-pending version of goal
+    std::erase_if(frames.back().goals,
+                  [&](const ASTNode &entry) {
+                    return entry == _goal;
+                  });
+
+    // Open new goals
     for (const auto &goal : replaced_requirements) {
       open_goal(goal);
     }
@@ -791,10 +754,9 @@ void InferenceMaker::backward_apply(const Token &_name,
   if (debug) {
     std::cerr << "Failed backward pattern match:\n"
               << "Expected: " << _goal << "\n"
-              << "Observed: "
-              << _rule.consequence.replace(substitutions)
+              << "Observed: " << rule.consequence.replace(subs)
               << "\nwith remaining free variables [";
-    for (const auto &fv : free_variables) {
+    for (const auto &fv : fvs) {
       std::cerr << ' ' << fv;
     }
     std::cerr << " ]\n";
@@ -841,20 +803,19 @@ InferenceMaker::get_all_facts() const noexcept {
   return out;
 }
 
-bool InferenceMaker::name_is_used(
-    const std::string &_name) const noexcept {
-  for (const auto &frame : frames) {
-    for (const auto &entry : frame.theorems) {
-      if (entry.first.text == _name) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 std::string InferenceMaker::fresh_with_prefix(
     const std::string &_prefix) const noexcept {
+  auto name_is_used = [&](const std::string &_name) {
+    for (const auto &frame : frames) {
+      for (const auto &entry : frame.theorems) {
+        if (entry.first.text == _name) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   size_t i = 0;
   while (name_is_used(_prefix + std::to_string(i))) {
     ++i;
@@ -882,37 +843,82 @@ void InferenceMaker::pop() {
     frames.pop_back();
 
     std::vector<ASTNode> frame_assumptions;
-    for (const auto &thm : popped.theorems) {
-      if (!thm.second.proof.has_value()) {
-        if (!thm.second.requirements.empty()) {
+    for (const auto &p : popped.theorems) {
+      const auto name = p.first;
+      const auto thm = p.second;
+      if (std::holds_alternative<Assumption>(*thm.pf)) {
+        if (!thm.thm.requirements.empty()) {
           throw std::runtime_error(
               "Assumption has non-empty antecedent: How did "
               "you even do that?");
         }
-        frame_assumptions.push_back(thm.second.consequence);
+        frame_assumptions.push_back(thm.thm.consequence);
       }
-    }
-    if (!popped.goals.empty()) {
-      std::cerr << "Unresolved goal(s) at end of frame: ";
-      bool first = true;
-      for (const auto &g : popped.goals) {
-        if (first) {
-          first = false;
-        } else {
-          std::cout << ", ";
-        }
-        std::cout << g;
-      }
-      std::cerr << '\n';
-      throw std::runtime_error(
-          "Unresolved goal(s) at end of frame");
     }
 
-    for (const auto &goal : popped.closed_goals) {
+    for (const auto &g : popped.goals) {
+      if (!get_theorem_by_value(g).has_value()) {
+        std::cerr << "Unresolved goal at end of frame: " << g
+                  << '\n';
+        throw std::runtime_error(
+            "Unresolved goal(s) at end of frame");
+      }
+    }
+
+    for (const auto &p : popped.pending_goals) {
+      const auto goal = std::get<0>(p);
+      const auto pending_pf_of = std::get<1>(p);
+      const auto r = std::get<2>(p);
+
+      // Get pf of args. If they cannot be proven, this pending
+      // goal will carry over into the next frame (at the BACK
+      // of the list)
+      bool failure = false;
+      std::vector<std::pair<ASTNode, std::shared_ptr<Proof>>>
+          arg_pfs;
+      for (const auto &to_prove : pending_pf_of) {
+        auto res = get_theorem_by_value(to_prove);
+
+        if (!res.has_value()) {
+          for (const auto &popped_thm : popped.theorems) {
+            if (popped_thm.second.thm ==
+                InferenceRule({}, {}, to_prove)) {
+              res = popped_thm.second;
+              break;
+            }
+          }
+        }
+
+        if (!res.has_value()) {
+          std::cout << "Failed to prove " << goal
+                    << " because we don't have proof of "
+                    << to_prove << '\n';
+          failure = true;
+          break;
+        }
+        const auto pf = res.value().pf;
+        arg_pfs.push_back({res.value().thm.consequence, pf});
+      }
+      if (failure) {
+        std::cerr << "WARNING: Unfinished pending goal " << goal
+                  << " at frame pop\n";
+        frames.back().pending_goals.push_back(p);
+        continue;
+      }
+
+      std::shared_ptr<Proof> pf_of_goal = r.pf;
+      auto cur_rule = r.thm;
+      for (const auto &pf : arg_pfs) {
+        pf_of_goal = std::make_shared<Proof>(ApplicationStep(
+            cur_rule, pf_of_goal, 0, pf.first, pf.second));
+        cur_rule = cur_rule.partial_apply(0, pf.first).value();
+      }
+
       add_theorem(
-          Token(goal.first.text, fresh_with_prefix("t")),
-          Theorem(popped.generics, frame_assumptions,
-                  goal.first, goal.second));
+          Token(goal.text, fresh_with_prefix("t")),
+          Theorem(InferenceRule(popped.generics,
+                                frame_assumptions, goal),
+                  pf_of_goal));
     }
   } else {
     throw std::runtime_error("Attempted to pop global frame!");
@@ -928,30 +934,154 @@ void InferenceMaker::abort_frame() {
 }
 
 void InferenceMaker::open_goal(const ASTNode &_goal) {
-  if (!has(_goal)) {
-    if (debug) {
-      std::cout << "Adding goal " << _goal << '\n';
+  for (const auto &g : get_current_goals()) {
+    if (g == _goal) {
+      return;
     }
-    frames.back().goals.push_front(_goal);
   }
-}
-
-void InferenceMaker::close_goal(const ASTNode &_goal) {
   if (debug) {
-    std::cout << "Dropping goal " << _goal << '\n';
+    std::cout << "Adding goal " << _goal << '\n';
   }
-  std::erase_if(
-      frames.back().goals, [&](const ASTNode &_item) -> bool {
-        if (_item == _goal) {
-          frames.back().closed_goals.push_back(
-              {_item,
-               get_theorem_by_value(_item).proof.value()});
-          return true;
-        }
-        return false;
-      });
+  frames.back().goals.push_front(_goal);
 }
 
 std::list<ASTNode> InferenceMaker::get_current_goals() const {
   return frames.back().goals;
+}
+
+void InferenceMaker::name_theorem(const ASTNode &_thm,
+                                  const Token &_name) {
+  const auto res = get_theorem_by_value(_thm);
+  if (!res.has_value()) {
+    throw std::runtime_error("Failed to find proof of " +
+                             _name.text);
+  }
+  add_theorem(_name, res.value());
+}
+
+void InferenceMaker::duplicate_theorem(
+    const Token &_existing_name, const Token &_new_name) {
+  // Find
+  std::optional<Theorem> res;
+  for (auto rit = frames.rbegin(); rit != frames.rend();
+       ++rit) {
+    for (const auto &p : rit->theorems) {
+      if (p.first.text == _existing_name.text) {
+        res = p.second;
+        break;
+      }
+    }
+  }
+
+  if (!res.has_value()) {
+    throw std::runtime_error("Failed to duplicate " +
+                             _existing_name.text);
+  }
+  add_theorem(_new_name, res.value());
+}
+
+void InferenceMaker::rewrite(const Token &_rule_name,
+                             const Token &_target,
+                             const Token &_as) {
+  const auto rule = get_theorem_by_name(_rule_name.text);
+  bool did_something = false;
+  const auto ante = get_theorem_by_name(_target.text);
+
+  const auto res =
+      rule.thm.rewrite(ante.thm.consequence, did_something);
+
+  if (!did_something) {
+    std::cerr << "Failed to rewrite " << ante.thm.consequence
+              << " with rule " << _rule_name << ' ' << rule
+              << '\n';
+    throw std::runtime_error("Failed rewrite");
+  }
+  add_theorem(Token(_rule_name, fix_name(_as.text, "l")),
+              Theorem(InferenceRule({}, {}, res),
+                      std::make_shared<Proof>(RewriteStep(
+                          rule.thm, rule.pf,
+                          ante.thm.consequence, ante.pf))));
+}
+
+void InferenceMaker::partially_instantiate(
+    const Token &_rule_name, const ASTNode &_fv_to_replace,
+    const ASTNode &_replace_with, const Token &_as) {
+  const auto rule = get_theorem_by_name(_rule_name.text);
+  const auto res = rule.thm.partial_instantiate(_fv_to_replace,
+                                                _replace_with);
+  add_theorem(
+      Token(_rule_name, fix_name(_as.text, "l")),
+      InferenceMaker::Theorem(
+          res, std::make_shared<Proof>(InstantiationStep(
+                   rule.thm, rule.pf, _fv_to_replace,
+                   _replace_with))));
+}
+
+void InferenceMaker::partially_apply(const Token &_rule_name,
+                                     const size_t &_arg_index,
+                                     const Token &_arg_name,
+                                     const Token &_as) {
+  const auto rule = get_theorem_by_name(_rule_name.text);
+  const auto arg = get_theorem_by_name(_arg_name.text);
+
+  if (!arg.thm.requirements.empty() ||
+      !arg.thm.free_variables.empty()) {
+    throw std::runtime_error("Invalid partial application");
+  }
+
+  const auto res =
+      rule.thm.partial_apply(_arg_index, arg.thm.consequence);
+
+  if (!res.has_value()) {
+    throw std::runtime_error("Failed partial application");
+  }
+
+  add_theorem(
+      Token(_rule_name, fix_name(_as.text, "l")),
+      InferenceMaker::Theorem(
+          res.value(), std::make_shared<Proof>(ApplicationStep(
+                           rule.thm, rule.pf, _arg_index,
+                           arg.thm.consequence, arg.pf))));
+}
+
+std::ostream &operator<<(std::ostream &_strm,
+                         const InferenceMaker::Theorem &_thm) {
+  std::function<void(const Proof &_p)> print_pf =
+      [&](const Proof &_p) {
+        if (std::holds_alternative<ApplicationStep>(_p)) {
+          const auto v = std::get<ApplicationStep>(_p);
+          _strm << "app " << v.r << " (pf: ";
+          print_pf(*v.r_pf);
+          _strm << ") on " << v.arg_index << " " << v.arg
+                << " (pf: ";
+          print_pf(*v.arg_pf);
+          _strm << ")";
+        } else if (std::holds_alternative<InstantiationStep>(
+                       _p)) {
+          const auto v = std::get<InstantiationStep>(_p);
+          _strm << "inst " << v.r << " (pf: ";
+          print_pf(*v.r_pf);
+          _strm << ") " << v.fv << " := " << v.replacement;
+        } else if (std::holds_alternative<RewriteStep>(_p)) {
+          const auto v = std::get<RewriteStep>(_p);
+          _strm << "rw " << v.arg << "(pf: ";
+          print_pf(*v.arg_pf);
+          _strm << ") by " << v.r << "(pf: ";
+          print_pf(*v.r_pf);
+          _strm << ")";
+        } else if (std::holds_alternative<Assumption>(_p)) {
+          const auto v = std::get<Assumption>(_p);
+          _strm << "assumption";
+        }
+
+        else {
+          throw std::runtime_error(
+              "Internal error: Unexpected proof type");
+        }
+      };
+
+  _strm << _thm.thm << " (pf: ";
+  print_pf(*_thm.pf);
+  _strm << ")";
+  return _strm;
 }
