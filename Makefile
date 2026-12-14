@@ -2,7 +2,7 @@
 
 CPP = g++ -pedantic -Wall -std=c++20 -O3 -g
 HEADERS = src/parse.hpp src/trusted.hpp src/packages.hpp \
-	src/cli.hpp
+	src/cli.hpp src/inference.hpp
 
 OBJECTS = $(HEADERS:.hpp=.o)
 

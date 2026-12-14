@@ -1,4 +1,5 @@
 #include "parse.hpp"
+#include "inference.hpp"
 #include <cassert>
 #include <fstream>
 #include <initializer_list>
@@ -73,11 +74,11 @@ Token TokenStream::expect(std::set<std::string> what) {
     }
     what_ss << "}";
 
-    throw std::runtime_error(
-        "Expected " + what_ss.str() + ", but saw " +
-        cur_tok.text + " at " + cur_tok.file.string() + ":" +
-        std::to_string(cur_tok.line) + "." +
-        std::to_string(cur_tok.col));
+    throw std::runtime_error("Expected " + what_ss.str() +
+                             ", but saw " + cur_tok.text +
+                             " at " + cur_tok.file + ":" +
+                             std::to_string(cur_tok.line) +
+                             "." + std::to_string(cur_tok.col));
   }
   next();
   return cur_tok;
@@ -385,9 +386,8 @@ ASTNode Parser::parse_statement() {
 
   else {
     throw std::runtime_error(
-        "At " + tok.file.string() + ":" +
-        std::to_string(tok.line) + "." +
-        std::to_string(tok.col) +
+        "At " + tok.file + ":" + std::to_string(tok.line) +
+        "." + std::to_string(tok.col) +
         "- Unexpected statement start token '" + t + "'");
   }
 }

@@ -12,8 +12,8 @@
 #include <vector>
 
 std::string locstr(const Token &_t) {
-  return _t.file.string() + ":" + std::to_string(_t.line) +
-         "." + std::to_string(_t.col);
+  return _t.file + ":" + std::to_string(_t.line) + "." +
+         std::to_string(_t.col);
 }
 
 void Verily::process_statement(
@@ -474,108 +474,5 @@ void Verily::process_proof(const ASTNode &_goal,
       throw std::runtime_error("Near " + locstr(pf.text) +
                                ":\n" + e.what());
     }
-  }
-}
-
-void Verily::check_proof(
-    const InferenceRule &_thm,
-    const std::shared_ptr<Proof> &_pf,
-    const std::set<InferenceRule> &_assumptions) {
-  const auto pf = *_pf;
-  const auto thm = _thm;
-  if (std::holds_alternative<ApplicationStep>(pf)) {
-    const auto v = std::get<ApplicationStep>(pf);
-    check_proof(v.r.thm, v.r.pf, _assumptions);
-    check_proof(v.arg.thm, v.arg.pf, _assumptions);
-    Subs subs;
-    const auto arg = v.arg.thm;
-    if (!arg.requirements.empty() ||
-        !arg.free_variables.empty()) {
-      throw std::runtime_error(
-          "Malformed argument in application");
-    }
-    const auto res = v.r.thm.partial_apply(
-        v.arg_index, arg.consequence, subs);
-    if (!res.has_value()) {
-      throw std::runtime_error(
-          "Proof construction failure: Failed application");
-    }
-    if (res.value() != thm) {
-      std::cerr << "Expected " << thm << ", but saw "
-                << res.value() << '\n';
-      throw std::runtime_error(
-          "Proof construction failure: Application result is "
-          "incorrect");
-    }
-  } else if (std::holds_alternative<InstantiationStep>(pf)) {
-    const auto v = std::get<InstantiationStep>(pf);
-    check_proof(v.r.thm, v.r.pf, _assumptions);
-    if (!v.r.thm.free_variables.contains(v.fv)) {
-      throw std::runtime_error(
-          "Proof construction failure: Invalid instantiation");
-    }
-    const auto res = v.r.thm.replace(v.fv, v.replacement);
-    if (res != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Invalid instantiation");
-    }
-  } else if (std::holds_alternative<RewriteStep>(pf)) {
-    const auto v = std::get<RewriteStep>(pf);
-    check_proof(v.r.thm, v.r.pf, _assumptions);
-    check_proof(v.arg.thm, v.arg.pf, _assumptions);
-    const auto arg = v.arg.thm;
-    if (!arg.requirements.empty() ||
-        !arg.free_variables.empty()) {
-      throw std::runtime_error(
-          "Malformed argument in application");
-    }
-    const auto res = v.r.thm.rewrite(arg.consequence);
-    if (!res.contains(thm.consequence)) {
-      throw std::runtime_error(
-          "Proof check failure: Invalid rewrite");
-    }
-  } else if (std::holds_alternative<Axiom>(pf)) {
-    const auto v = std::get<Axiom>(pf);
-    if (v.value != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Axiom mismatch");
-    }
-  } else if (std::holds_alternative<Assumption>(pf)) {
-    const auto v = std::get<Assumption>(pf);
-    if (v.value != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Assumption mismatch");
-    } else if (!_assumptions.contains(v.value)) {
-
-      std::cerr << "Offender: " << v.value << '\n';
-      std::cerr << "Context: {\n";
-      for (const auto &a : _assumptions) {
-        std::cerr << '\t' << a << '\n';
-      }
-      std::cerr << "}\n";
-
-      throw std::runtime_error(
-          "Proof construction failure: Illegal assumption");
-    }
-  }
-
-  else if (std::holds_alternative<AbstractionStep>(pf)) {
-    const auto v = std::get<AbstractionStep>(pf);
-
-    auto assumptions = _assumptions;
-    for (const auto &a : v.r.requirements) {
-      assumptions.insert(
-          InferenceRule(v.r.free_variables, {}, a));
-    }
-
-    check_proof(
-        InferenceRule(v.r.free_variables, {}, v.r.consequence),
-        v.pf, assumptions);
-  }
-
-  else {
-    throw std::runtime_error(
-        "Internal error: Unexpected proof type during theorem "
-        "construction");
   }
 }

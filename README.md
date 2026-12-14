@@ -22,7 +22,8 @@ failure that come with it.
 and even `==` can be added via the `notation` keyword,
 **they don't do anything!** They are just ASTs! If you want them
 to do anything, you have to add that functionality
-axiomatically.
+axiomatically. Verily is not a programming language! It is a
+theorem prover.
 
 This code is written for linux, but the core theorem prover will
 probably work no matter the platform. The package manager will
@@ -61,6 +62,9 @@ package, and creates symlinks to the just-built versions of
 `verily` and `hark`. This is required to run most of the
 examples!
 
+If you want to uninstall verily, just run `hark --purge`. You
+will probably need sudo privileges.
+
 To install the `vscode` syntax highlighting extension, change
 directories to `verily-highlighting`. Then, run
 `npx @vscode/vsce package` to build the extension. This will
@@ -70,6 +74,53 @@ produce a local file ending in `.vsix`. If this file were named
 reload your `vscode` window (ctrl+shift+p
 'Developer: Reload Window') for the extension to start
 syntax-highlighting any open files with the extension `.verily`.
+
+## Proof System
+
+The following is the proof system that comprises the trusted
+core of verily, where "$a, b, c \to r$" denotes the inference
+rule "given $a, b, c$, deduce $r$" and $\texttt{Var}(\varphi)$
+yields the set of free variables (generics) in $\varphi$. We use
+$\Gamma$ to denote the set of assumptions and
+$\Gamma \vdash \varphi$ to denote the fact that, from $\Gamma$,
+we derive $\varphi$. We say "$t$" to mean "$(\to t)$" (that is,
+a term is just a rule with no antecedents).
+
+1. **Application:** If
+  $\Gamma \vdash (\ell_1, \cdots, \ell_i, \cdots \ell_n \to r)$
+  and $\Gamma \vdash a$ and $a = \sigma \ell_i$ for some
+  $1 \le i \le n$ and substitution $\sigma$, then
+
+  $$
+    \Gamma \vdash
+    (\sigma \ell_1, \cdots, \ell_{i - 1}, \ell_{i + 1},
+    \cdots, \sigma \ell_n \to \sigma r).
+  $$
+
+2. **Rewriting:** If $\Gamma \vdash (\ell \to r)$ and
+  $\Gamma \vdash t$ and we can use $\ell \to r$ to rewrite $t$
+  to $t'$, when $\Gamma \vdash t'$.
+
+3. **Instantiation:** If $\Gamma \vdash \varphi$ and
+  $x \in \texttt{Var}(\varphi)$, then
+  $\Gamma \vdash \varphi[x := \psi]$ for any term $\psi$.
+
+4. **Axiom / Assumption:** If $\gamma \in \Gamma$, then
+  $\Gamma \vdash \gamma$.
+
+5. **Abstraction:** If
+  $\Gamma, \ell_1, \cdots, \ell_n \vdash r$, then
+  $\Gamma \vdash (\ell_1, \cdots, \ell_n \to r)$.
+
+This is a cross between Conditional Term Rewriting Systems
+(CTRSs) and inference rules, both of which are well studied.
+There are also the obvious isomorphisms to Curry-Howard systems.
+Markdown has very limited latex support, or else I would write
+this in Gentzen inference-rule notation. I haven't spent much
+time simplifying the trusted core, but it is currently about
+300 lines of C++ header and 450 lines of C++ implementation:
+This simplicity is one of the things that drew me to this
+project.
 
 ## Syntax
 
@@ -116,7 +167,8 @@ notation prime:
 This means that `a in b` will parse to `(in a b)`, `a'` will
 parse to `(prime a)`, and `not a` will parse to `(not a)`. When
 not specified, `a b c` would parse to the list `(_ a b c)`.
-There are no applications by default.
+There are no function applications by default, only lists and
+atoms.
 
 You can also specify where in the order-of-operations an
 operator should go.
@@ -213,6 +265,7 @@ has a few legal statements.
 7. `theorem ...` (same as normal)
 8. `use ... for ... in ... as ...`
 9. `sorry`
+10. `hint`
 
 `forward` and `fw` are interchangeable, as are `backward` and
 `bw`, and `rewrite` and `rw`. `wts` stands for "Want To Show".
@@ -293,6 +346,8 @@ applications.
 the current goal, no questions asked. It is only to be used as
 a placeholder.
 
+`hint` prints all the goal groups obtainable by `bw` rewrites.
+
 ## Packages and `hark`
 
 `verily` is the actual theorem prover, but `hark` is the CLI
@@ -347,12 +402,6 @@ For an example see `./std`.
 
 ## Future
 
-- It might be useful to have a `hint` keyword that shows all
-  possible backwards goal groups.
-- `sweep` calls should print the `fw`-only proofs they discover,
-  so that the user can remove the `sweep` call from their proof
-- The secondary proof checking system (for EG json) is *very*
-  broken, and needs a complete rewrite.
 - A theorem database via EG `sqlite3` would be helpful for very
   large projects. It would be more pragmatic to make this an
   alternative CLI, rather than forcing all users to use

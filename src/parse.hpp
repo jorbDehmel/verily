@@ -3,6 +3,7 @@
 #pragma once
 
 #include "trusted.hpp"
+#include <filesystem>
 
 /// A sequence of tokens used in parsing
 class TokenStream {
