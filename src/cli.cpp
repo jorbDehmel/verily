@@ -5,15 +5,15 @@
 #include <filesystem>
 #include <functional>
 #include <iostream>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/types.h>
 #include <variant>
 #include <vector>
 
-void Verily::json(std::ostream &_strm) const {
-  throw std::runtime_error("Unimplemented");
+std::string locstr(const Token &_t) {
+  return _t.file.string() + ":" + std::to_string(_t.line) +
+         "." + std::to_string(_t.col);
 }
 
 void Verily::process_statement(
@@ -29,7 +29,6 @@ void Verily::process_statement(
     const auto consequence =
         _stmt.children.at(2).children.front();
     const auto name = _stmt.children.at(3).text;
-
     std::set<ASTNode> free_variables;
     std::vector<ASTNode> requirements;
     for (const auto &child : over.children) {
@@ -39,40 +38,68 @@ void Verily::process_statement(
       requirements.push_back(child);
     }
     InferenceRule ir(free_variables, requirements, consequence);
-    im.add_assumption(name, ir);
-  }
 
-  else if (_stmt.text.text == "THEOREM") {
-    const auto over = _stmt.at(0);
-    const auto given = _stmt.at(1);
-    const auto deduce = _stmt.at(2);
-    const auto proof = _stmt.at(3);
-    const auto name = _stmt.at(4).text;
+    if (debug) {
+      std::cout << "Adding assumption " << name << ": " << ir
+                << '\n';
+    }
+
+    im.add_assumption(name, ir);
+  } else if (_stmt.text.text == "THEOREM") {
+    const auto over = _stmt.children.at(0);
+    const auto given = _stmt.children.at(1);
+    const auto deduce = _stmt.children.at(2);
+    const auto proof = _stmt.children.at(3);
+    const auto name = _stmt.children.at(4).text;
     const auto real_name =
         name.text == ""
             ? Token(deduce.text, im.fresh_with_prefix("t"))
             : name;
 
-    std::set<ASTNode> fvs;
-    for (const auto &v : over.children) {
-      fvs.insert(v);
+    if (debug) {
+      std::cout << "Theorem over " << over << "\ngiven "
+                << given << "\ndeduce " << deduce << "\nby "
+                << proof << "\n w/ name " << real_name << '\n';
     }
-    im.push(fvs);
-    for (const auto &assumption : given.children) {
-      im.add_assumption(
-          Token(real_name, im.fresh_with_prefix("h")),
-          assumption);
-    }
-    process_proof(deduce.at(0), proof, real_name);
-    // This adds the theorem
-    im.pop();
-  }
 
-  // Theorems w/o goals or names
-  else if (_stmt.text.text == "SANDBOX") {
-    const auto over = _stmt.at(0);
-    const auto given = _stmt.at(1);
-    const auto proof = _stmt.at(2);
+    try {
+      std::set<ASTNode> fvs;
+      for (const auto &v : over.children) {
+        fvs.insert(v);
+      }
+      im.push(fvs);
+      for (const auto &assumption : given.children) {
+        if (debug) {
+          std::cout << "Adding assumption " << assumption
+                    << '\n';
+        }
+        im.add_assumption(
+            Token(real_name, im.fresh_with_prefix("h")),
+            InferenceRule({}, {}, assumption));
+      }
+
+      if (debug) {
+        std::cout << "im state when going into theorem:\n";
+        im.ls(std::cout);
+      }
+      process_proof(deduce.children.at(0), proof, real_name);
+      im.pop();
+    } catch (std::runtime_error &e) {
+      throw std::runtime_error(
+          "While processing proof beginning at " +
+          locstr(_stmt.text) + ":\n" + e.what());
+    }
+  } else if (_stmt.text.text == "SANDBOX") {
+    // Theorems w/o goals or names
+    const auto over = _stmt.children.at(0);
+    const auto given = _stmt.children.at(1);
+    const auto proof = _stmt.children.at(2);
+
+    if (debug) {
+      std::cout << "Sandbox over " << over << "\ngiven "
+                << given << "\nby " << proof << '\n';
+    }
+
     std::set<ASTNode> fvs;
     for (const auto &v : over.children) {
       fvs.insert(v);
@@ -81,54 +108,43 @@ void Verily::process_statement(
     for (const auto &assumption : given.children) {
       im.add_assumption(
           Token(_stmt.text, im.fresh_with_prefix("h")),
-          assumption);
+          InferenceRule({}, {}, assumption));
     }
     process_proof(ASTNode(Token(_stmt.text, "NULL")), proof,
                   Token(_stmt.text, "sandbox"));
     // Don't store the results
     im.abort_frame();
-  }
-
-  else if (_stmt.text.text == "NULL") {
+  } else if (_stmt.text.text == "NULL") {
     return;
-  }
-
-  else if (_stmt.text.text == "SCOPE") {
+  } else if (_stmt.text.text == "SCOPE") {
     im.push();
     for (const auto &stmt : _stmt.children) {
       process_statement(stmt, _cur_path);
     }
     im.pop();
-  }
-
-  else if (_stmt.text.text == "LS") {
+  } else if (_stmt.text.text == "LS") {
     ls();
-  }
-
-  // Inclusion
-  else if (_stmt.text.text == "INCLUDE") {
-    // (INCLUDE path)
+  } else if (_stmt.text.text == "INCLUDE") {
     const auto written = _stmt.children.front().text.text;
     do_file(written);
-  }
-
-  else if (_stmt.text.text == "META") {
+  } else if (_stmt.text.text == "META") {
     meta_handler(*this, _stmt);
-  }
-
-  else if (_stmt.text.text == "NOTATION") {
-    const auto name = _stmt.at(0).text.text;
-    const auto fvs = _stmt.at(1);
-    const auto input_pattern = _stmt.at(2);
-    const auto raw_output_pattern = _stmt.at(3).at(0);
-    const auto before = _stmt.at(4);
+  } else if (_stmt.text.text == "NOTATION") {
+    const auto name = _stmt.children.at(0).text.text;
+    const auto fvs = _stmt.children.at(1);
+    const auto input_pattern = _stmt.children.at(2);
+    const auto raw_output_pattern =
+        _stmt.children.at(3).children.at(0);
+    const auto before = _stmt.children.at(4);
 
     assert(raw_output_pattern.text.text == "_");
-    assert(raw_output_pattern.at(0).empty());
-    ASTNode output_pattern(raw_output_pattern.at(0).text);
-    for (size_t i = 1; i < raw_output_pattern.size(); ++i) {
+    assert(raw_output_pattern.children.at(0).children.empty());
+    ASTNode output_pattern(
+        raw_output_pattern.children.at(0).text);
+    for (size_t i = 1; i < raw_output_pattern.children.size();
+         ++i) {
       output_pattern.children.push_back(
-          raw_output_pattern.at(i));
+          raw_output_pattern.children.at(i));
     }
 
     std::set<ASTNode> real_fvs;
@@ -141,8 +157,8 @@ void Verily::process_statement(
     // Find where to put it
     auto pos = parser.order_of_operations.end();
 
-    if (!before.empty()) {
-      const auto b = before.at(0).text.text;
+    if (!before.children.empty()) {
+      const auto b = before.children.at(0).text.text;
       pos = parser.order_of_operations.begin();
       while (pos != parser.order_of_operations.end() &&
              pos->first != b) {
@@ -153,9 +169,7 @@ void Verily::process_statement(
     // Insert it
     parser.order_of_operations.insert(
         pos, std::make_pair(name, info));
-  }
-
-  else {
+  } else {
     std::cerr << "WARNING: Skipping unknown statement " << _stmt
               << "\n";
   }
@@ -232,343 +246,234 @@ void Verily::process_proof(const ASTNode &_goal,
     std::cout << "Checking if " << _proof << " proves " << _goal
               << '\n';
   }
+  ASTNode goal = _goal;
 
-  im.open_goal(_goal);
+  im.open_goal(goal);
   if (_proof.text.text != "PROOF") {
     throw std::runtime_error(
         "Cannot construct proof from block with label '" +
         _proof.text.text + "'!");
   }
 
-  // Check proof
   for (const auto &pf : _proof.children) {
-    if (debug) {
-      std::cout << "On statement " << pf << " w/ current goal "
-                << _goal << '\n';
-    }
+    try {
+      if (debug) {
+        std::cout << "On statement " << pf
+                  << " w/ current goal " << goal << '\n';
+      }
 
-    if (im.get_current_goals().empty() &&
-        pf.text.text != "LS") {
-      std::cerr << "WARNING: No goals remain! Ignoring " << pf
-                << "\n";
-      continue;
-    }
+      if (im.get_current_goals().empty() &&
+          pf.text.text != "LS") {
+        std::cerr << "WARNING: No goals remain! Ignoring " << pf
+                  << "\n";
+        continue;
+      }
 
-    const auto p = pf.text.text;
-    if (p == "FORWARD") {
-      const auto rule_name = pf.at(0).text;
-      const auto on = pf.at(1);
-      const auto as = pf.at(2);
-
-      const auto as_name =
-          as.empty() ? Token(as.text, im.fresh_with_prefix("l"))
-                     : as.at(0).text;
-
-      im.duplicate_theorem(rule_name, as_name);
-
-      size_t i = 0;
-      for (const auto &arg : on.children) {
-        if (arg != ASTNode(Token("_", "", 0, 0))) {
-          const auto arg_name = arg.text;
-          im.partially_apply(as_name, i, arg_name, as_name);
-        } else {
-          ++i;
+      const auto p = pf.text.text;
+      if (p == "FORWARD") {
+        const auto rule_name = pf.children.at(0).text;
+        const auto on = pf.children.at(1);
+        const auto as = Token(
+            pf.children.at(2).text,
+            im.fix_name(pf.children.at(2).text.text, "fw"));
+        if (debug) {
+          std::cout << "fw using rule " << rule_name << " on "
+                    << on << " as " << as << '\n';
+        }
+        im.duplicate_theorem(rule_name, as);
+        size_t i = 0;
+        for (const auto &arg : on.children) {
+          if (arg != ASTNode(Token("_", "", 0, 0))) {
+            const auto arg_name = arg.text;
+            im.partially_apply(as, i, arg_name, as);
+          } else {
+            ++i;
+          }
+        }
+      } else if (p == "REWRITE") {
+        const auto rule_name = pf.children.at(0).text;
+        const auto on = pf.children.at(1).children.at(0).text;
+        const auto as = pf.children.at(2).text;
+        if (debug) {
+          std::cout << "rw using rule " << rule_name << " on "
+                    << on << " as " << as << '\n';
+        }
+        im.rewrite(rule_name, on, as);
+      } else if (p == "BACKWARD") {
+        const auto rule_name = pf.children.at(0).text;
+        const auto rule =
+            im.get_theorem_by_name(rule_name.text);
+        if (debug) {
+          std::cout << "bw using rule " << rule_name << " on "
+                    << goal << '\n';
+        }
+        im.backward_apply(rule_name, rule, goal);
+        if (im.get_current_goals().empty()) {
+          return;
+        }
+        goal = im.get_current_goals().front();
+      } else if (p == "WTS") {
+        const auto goal = pf.children.at(0);
+        const auto proof = pf.children.at(1);
+        if (debug) {
+          std::cout << "setting goal from " << goal << " to "
+                    << goal << '\n';
+        }
+        process_proof(
+            goal, proof,
+            Token(goal.text, im.fresh_with_prefix("wts")));
+      } else if (p == "THEOREM") {
+        const auto over = pf.children.at(0);
+        const auto given = pf.children.at(1);
+        const auto deduce = pf.children.at(2);
+        const auto proof = pf.children.at(3);
+        const auto name = pf.children.at(4).text;
+        const auto real_name =
+            name.text == ""
+                ? Token(deduce.text, im.fresh_with_prefix("t"))
+                : name;
+        std::set<ASTNode> fvs;
+        for (const auto &v : over.children) {
+          fvs.insert(v);
+        }
+        im.push(fvs);
+        for (const auto &assumption : given.children) {
+          im.add_assumption(
+              Token(real_name, im.fresh_with_prefix("h")),
+              InferenceRule({}, {}, assumption));
+        }
+        process_proof(deduce.children.at(0), proof, real_name);
+        im.pop();
+      } else if (p == "HAVE") {
+        const auto name = pf.children.at(0).text;
+        const auto proving = pf.children.at(1);
+        if (debug) {
+          std::cout << "giving proof of " << proving << " name "
+                    << name << '\n';
+        }
+        im.name_theorem(InferenceRule({}, {}, proving), name);
+      } else if (p == "USE") {
+        // use ... as ... in ... as ...
+        const auto vk_pairs = pf.children.at(0).children;
+        auto rule_name = pf.children.at(1).text;
+        const auto as = pf.children.at(2);
+        im.duplicate_theorem(rule_name, as.text);
+        for (const auto &child : vk_pairs) {
+          const auto key = child.children.at(1);
+          const auto value = child.children.at(0);
+          im.partially_instantiate(as.text, key, value,
+                                   as.text);
         }
       }
-    }
 
-    // else if (p == "SWEEP") {
-    //   // Apply everything to everything for some number of
-    //   // rounds
-    //   std::cout
-    //       << "WARNING: Invoking sweep! You should "
-    //          "replace this with explicit fw statements!\n";
+      else if (p == "SWEEP") {
+        // Apply everything to everything for some number of
+        // rounds
+        std::cout << "WARNING: Invoking sweep! You should "
+                     "replace this with these explicit fw "
+                     "statements:\n";
 
-    //   const std::function<bool(
-    //       const InferenceRule &,
-    //       const std::list<
-    //           std::pair<Token, InferenceMaker::Theorem>> &,
-    //       const Token &, const std::vector<ASTNode> &)>
-    //       apply_all =
-    //           [&](const InferenceRule &_r,
-    //               const std::list<
-    //                   std::pair<Token,
-    //                   InferenceMaker::Theorem>> _facts,
-    //               const Token &_rule_name,
-    //               const std::vector<ASTNode> &_antecedents)
-    //       -> bool {
-    //     if (_r.requirements.empty()) {
-    //       const auto thm = _r.consequence;
-    //       if (im.has(thm)) {
-    //         return false;
-    //       }
-    //       im.add_theorem(
-    //           Token(_rule_name, im.fresh_with_prefix("s")),
-    //           InferenceMaker::Theorem(
-    //               {}, {}, thm,
-    //               ASTNode(_rule_name, _antecedents)));
-    //       return true;
-    //     }
-    //     bool out = false;
-    //     for (const auto &fact : _facts) {
-    //       // Replace first antecedent with this fact if
-    //       // possible. If not, continue.
-    //       std::set<ASTNode> fvs = _r.free_variables;
-    //       std::list<std::pair<ASTNode, ASTNode>> subs;
-    //       if (fact.second.consequence.is_of_form(
-    //               _r.requirements.front(), fvs, subs)) {
-    //         // Adjust rule
-    //         InferenceRule modified_rule;
-    //         modified_rule.consequence =
-    //             _r.consequence.replace(subs);
-    //         modified_rule.free_variables = fvs;
-    //         for (size_t i = 1; i < _r.requirements.size();
-    //              ++i) {
-    //           modified_rule.requirements.push_back(
-    //               _r.requirements.at(i).replace(subs));
-    //         }
+        const auto n = pf.children.at(0).text.text;
+        bool inf = false;
+        size_t rounds = 0;
+        if (n == "inf") {
+          inf = true;
+        } else {
+          try {
+            rounds = std::stoull(n);
+          } catch (...) {
+            throw std::runtime_error(
+                "Invalid argument '" + n +
+                "' to sweep: Must be a number or inf");
+          }
+        }
 
-    //         // Recurse
-    //         std::vector<ASTNode> modified_antecedents =
-    //             _antecedents;
-    //         modified_antecedents.push_back(
-    //             fact.second.consequence);
-    //         out |= apply_all(modified_rule, _facts,
-    //         _rule_name,
-    //                          modified_antecedents);
-    //       }
-    //     }
-    //     return out;
-    //   };
+        bool progress = true;
+        for (size_t cur_round = 0;
+             (inf || cur_round < rounds) && progress;
+             ++cur_round) {
+          const auto facts = im.get_all_facts();
+          for (const auto &rule : facts) {
+            if (rule.second.thm.requirements.empty()) {
+              continue;
+            }
+            for (const auto &arg : facts) {
+              if (!arg.second.thm.requirements.empty()) {
+                continue;
+              }
+              Subs subs;
+              const auto res = rule.second.thm.partial_apply(
+                  0, arg.second.thm.consequence, subs);
+              if (res.has_value() &&
+                  !im.get_theorem_by_value(res.value())
+                       .has_value()) {
+                const auto name = im.fresh_with_prefix("t");
+                im.partially_apply(rule.first, 0, arg.first,
+                                   Token(pf.text, name));
 
-    //   const auto n = pf.at(0).text.text;
-    //   bool inf = false;
-    //   size_t rounds = 0;
-    //   if (n == "inf") {
-    //     inf = true;
-    //   } else {
-    //     try {
-    //       rounds = std::stoull(n);
-    //     } catch (...) {
-    //       throw std::runtime_error(
-    //           "Invalid argument '" + n +
-    //           "' to sweep: Must be a number or inf");
-    //     }
-    //   }
-
-    //   bool progress = true;
-    //   for (size_t cur_round = 0;
-    //        (inf || cur_round < rounds) && progress;
-    //        ++cur_round) {
-    //     const auto facts = im.get_all_facts();
-    //     for (const auto &rule : facts) {
-    //       // Apply to all combinations of facts
-    //       progress |=
-    //           apply_all(rule.second, facts, rule.first, {});
-    //     }
-
-    //     // Note: Sweep never changes the goal
-    //     if (im.get_theorem_by_value(_goal).has_value()) {
-    //       std::cout << "WARNING: Halting sweep after "
-    //                 << cur_round << '\n';
-    //       break;
-    //     }
-    //   }
-    // }
-
-    else if (p == "REWRITE") {
-      const auto rule_name = pf.at(0).text;
-      const auto on = pf.at(1).at(0).text;
-      const auto as = pf.at(2);
-      const auto as_name =
-          as.empty() ? Token(as.text, im.fresh_with_prefix("l"))
-                     : as.at(0).text;
-      im.rewrite(rule_name, on, as_name);
-    } else if (p == "BACKWARD") {
-      const auto rule_name = pf.at(0).text;
-      const auto rule = im.get_theorem_by_name(rule_name.text);
-      const auto cur_goal = im.get_current_goals().front();
-      im.backward_apply(rule_name, rule, cur_goal);
-    } else if (p == "WTS") {
-      const auto goal = pf.at(0);
-      const auto proof = pf.at(1);
-      process_proof(
-          goal, proof,
-          Token(goal.text, im.fresh_with_prefix("wts")));
-    } else if (p == "THEOREM") {
-      const auto over = pf.at(0);
-      const auto given = pf.at(1);
-      const auto deduce = pf.at(2);
-      const auto proof = pf.at(3);
-      const auto name = pf.at(4).text;
-      const auto real_name =
-          name.text == ""
-              ? Token(deduce.text, im.fresh_with_prefix("t"))
-              : name;
-      std::set<ASTNode> fvs;
-      for (const auto &v : over.children) {
-        fvs.insert(v);
-      }
-      im.push(fvs);
-      for (const auto &assumption : given.children) {
-        im.add_assumption(
-            Token(real_name, im.fresh_with_prefix("h")),
-            assumption);
-      }
-      process_proof(deduce.at(0), proof, real_name);
-      im.pop();
-    } else if (p == "HAVE") {
-      const auto name = pf.at(0).text;
-      const auto proving = pf.at(1);
-      im.name_theorem(proving, name);
-    } else if (p == "USE") {
-      // use ... as ... in ... as ...
-      const auto vk_pairs = pf.at(0).children;
-      auto rule_name = pf.at(1).text;
-      const auto as = pf.at(2);
-
-      const auto as_name =
-          as.empty() ? Token(as.text, im.fresh_with_prefix("l"))
-                     : as.at(0).text;
-
-      im.duplicate_theorem(rule_name, as_name);
-
-      for (const auto &child : vk_pairs) {
-        const auto key = child.at(1);
-        const auto value = child.at(0);
-        im.partially_instantiate(as_name, key, value, as_name);
-      }
-    }
-
-    // List all backwards goal groups
-    else if (p == "HINT") {
-      std::cout << "hint at " << pf.text.file << ":"
-                << pf.text.line << "." << pf.text.col << "\n";
-      const auto old_debug = debug;
-      debug = false;
-      for (const auto &p : im.get_all_facts()) {
-        im.push();
-        try {
-          im.backward_apply(p.first, p.second, _goal);
-          const auto goals = im.get_current_goals();
-          if (goals.empty()) {
-            std::cout << "`bw " << p.first << "` would close\n";
-          } else {
-            std::cout << "`bw " << p.first
-                      << "` would create goal(s):\n";
-            for (const auto &g : goals) {
-              std::cout << "  " << g << '\n';
+                std::cout << "fw " << rule.first << " on "
+                          << arg.first << " as " << name
+                          << '\n';
+              }
             }
           }
-        } catch (std::runtime_error &) {
-          if (debug) {
-            std::cout << "`bw " << p.first
-                      << "` is not viable\n";
+
+          // Note: Sweep never changes the goal
+          if (im.get_theorem_by_value(
+                    InferenceRule({}, {}, goal))
+                  .has_value()) {
+            std::cout << "WARNING: Halting sweep after "
+                      << cur_round << '\n';
+            break;
           }
         }
-        im.abort_frame();
       }
-      debug = old_debug;
-      std::cout << '\n';
-    }
 
-    else if (p == "SORRY") {
-      std::cerr << "WARNING: Using 'sorry' to close goal "
-                << _goal << "!\n";
-      im.add_assumption(pf.text, _goal);
-    }
-
-    if (p == "LS" || debug) {
-      std::cout << "ls at " << pf.text.file << ":"
-                << pf.text.line << "." << pf.text.col << "\n";
-      im.ls();
-    }
-  }
-}
-
-/*
-Derived theorem
-
-is_raining,
-(implies is_raining (not is_sunny))
-  |- (not (not (not is_sunny)))
-
-(pf:
-  app
-    For all {p}: p |- (not (not p))
-    (pf: assumption)
-  on 0 (not is_sunny)
-    (pf:
-      app
-        For all {q}: (implies is_raining q) |- q
-        (pf:
-          app
-            For all {p, q}: p, (implies p q) |- q
-            (pf: assumption)
-          on 0 is_raining
-            (pf: assumption)
-        )
-      on 0 (implies is_raining (not is_sunny))
-        (pf: assumption)
-    )
-)
-*/
-
-void Verily::check_proof(const InferenceMaker::Theorem &_thm) {
-  const auto thm = _thm.thm;
-  const auto pf = *_thm.pf;
-  if (std::holds_alternative<ApplicationStep>(pf)) {
-    const auto v = std::get<ApplicationStep>(pf);
-    check_proof(InferenceMaker::Theorem(v.r, v.r_pf));
-    check_proof(InferenceMaker::Theorem(
-        InferenceRule({}, {}, v.arg), v.arg_pf));
-    const auto res = v.r.partial_apply(v.arg_index, v.arg);
-    if (res != thm) {
-      std::cerr << "Expected " << thm << ", but saw ";
-      if (res.has_value()) {
-        std::cerr << res.value();
-      } else {
-        std::cerr << "(FAILURE)";
+      // List all backwards goal groups
+      else if (p == "HINT") {
+        std::cout << "hint at " << pf.text.file << ":"
+                  << pf.text.line << "." << pf.text.col << "\n";
+        const auto old_debug = debug;
+        debug = false;
+        for (const auto &p : im.get_all_facts()) {
+          im.push();
+          try {
+            im.backward_apply(p.first, p.second, goal);
+            const auto goals = im.get_current_goals();
+            if (goals.empty()) {
+              std::cout << "`bw " << p.first
+                        << "` would close\n";
+            } else {
+              std::cout << "`bw " << p.first
+                        << "` would create goal(s):\n";
+              for (const auto &g : goals) {
+                std::cout << "  " << g << '\n';
+              }
+            }
+          } catch (std::runtime_error &) {
+            if (debug) {
+              std::cout << "`bw " << p.first
+                        << "` is not viable\n";
+            }
+          }
+          im.abort_frame();
+        }
+        debug = old_debug;
+        std::cout << '\n';
+      } else if (p == "SORRY") {
+        std::cerr << "WARNING: Using 'sorry' to close goal "
+                  << goal << "!\n";
+        im.add_assumption(pf.text, InferenceRule({}, {}, goal));
       }
-      std::cerr << '\n';
-      throw std::runtime_error(
-          "Proof check failure: Invalid application");
+
+      if (p == "LS" || debug) {
+        std::cout << "ls at " << pf.text.file << ":"
+                  << pf.text.line << "." << pf.text.col << "\n";
+        im.ls(std::cout);
+      }
+    } catch (std::runtime_error &e) {
+      throw std::runtime_error("Near " + locstr(pf.text) +
+                               ":\n" + e.what());
     }
-  } else if (std::holds_alternative<InstantiationStep>(pf)) {
-    const auto v = std::get<InstantiationStep>(pf);
-    check_proof(InferenceMaker::Theorem(v.r, v.r_pf));
-    const auto res =
-        v.r.partial_instantiate(v.fv, v.replacement);
-    if (res != thm) {
-      std::cerr << "Expected " << thm << ", but saw " << res
-                << '\n';
-      throw std::runtime_error(
-          "Proof check failure: Invalid instantiation");
-    }
-  } else if (std::holds_alternative<RewriteStep>(pf)) {
-    const auto v = std::get<RewriteStep>(pf);
-    check_proof(InferenceMaker::Theorem(v.r, v.r_pf));
-    check_proof(InferenceMaker::Theorem(
-        InferenceRule({}, {}, v.arg), v.arg_pf));
-    bool dummy = false;
-    const auto res = v.r.rewrite(v.arg, dummy);
-    if (InferenceRule({}, {}, res) != thm) {
-      std::cerr << "Expected " << thm << ", but saw " << res
-                << '\n';
-      throw std::runtime_error(
-          "Proof check failure: Invalid rewrite");
-    }
-  } else if (std::holds_alternative<Assumption>(pf)) {
-    const auto v = std::get<Assumption>(pf);
-    if (v.value != thm) {
-      std::cerr << "Cannot use assumption " << v.value
-                << " to prove thm " << _thm << '\n';
-      throw std::runtime_error(
-          "Proof check failure: Invalid assumption");
-    }
-  } else {
-    std::cerr << "Offender: " << _thm << '\n';
-    throw std::runtime_error(
-        "Internal error: Unexpected proof type");
   }
 }

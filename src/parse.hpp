@@ -4,6 +4,47 @@
 
 #include "trusted.hpp"
 
+/// A sequence of tokens used in parsing
+class TokenStream {
+public:
+  /// The tokens
+  std::vector<Token> data;
+
+  /// The current index into data
+  uintmax_t pos;
+
+  /// Implicit constructor
+  TokenStream() : data({}), pos(0) {
+  }
+
+  /// Initialize to the beginning of the token list
+  TokenStream(const std::vector<Token> &_tokens)
+      : data(_tokens), pos(0) {
+  }
+
+  /// True iff we have advanced passed the end of the stream
+  bool done() const noexcept;
+
+  /// Get the current token
+  Token cur() const noexcept;
+
+  /// Append some text to parse after everything else
+  void append(const std::vector<Token> &_to_append) noexcept;
+
+  /// Prepend some text to parse next
+  void prepend(const std::vector<Token> &_to_prepend) noexcept;
+
+  /// Advance to the next token
+  void next();
+
+  /// Get the current token, then advance to the next one
+  Token cur_next();
+
+  /// Assert that the current token is in 'what' and advance.
+  /// Returns which of the expected tokens was matched.
+  Token expect(std::set<std::string> what);
+};
+
 /// Load the contents of a file to a string
 std::string load_file(const std::filesystem::path &_fp);
 

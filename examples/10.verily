@@ -12,4 +12,6 @@ by {
   have B as have_B;
   bw C_impl_D;
   bw A_and_B_impl_C;
+  bw have_B
+  bw have_A
 }

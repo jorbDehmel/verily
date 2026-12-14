@@ -39,10 +39,6 @@ public:
     return stmt;
   }
 
-  /// Prints the rules, axioms, and selected theorems in JSON
-  /// encoding
-  void json(std::ostream &_strm) const;
-
   /// Execute a statement
   void
   process_statement(const ASTNode &_stmt,
@@ -57,9 +53,6 @@ public:
   /// Turns a 'by' block into an actual theorem
   void process_proof(const ASTNode &_goal,
                      const ASTNode &_proof, const Token &_name);
-
-  /// Throws an error if the given theorem is bunk
-  void check_proof(const InferenceMaker::Theorem &_thm);
 
   /// Manages known information
   InferenceMaker im;

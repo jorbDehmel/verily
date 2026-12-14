@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -29,13 +28,9 @@ void print_help() {
     "                                                       \n"
     " CLI flag          | Default | Meaning                 \n"
     "-------------------|---------|-------------------------\n"
-    " --check           | false   | Toggles backup pf check \n"
     " --debug           | false   | Toggles main debug mode \n"
     " --parse-debug     | false   | Toggles parser debug    \n"
-    " --inference-debug | false   | Toggles inference debug \n"
     " --help            |         | Prints this text        \n"
-    " --json            | false   | Prints json to file     \n"
-    " --quiet           | false   | Toggles quiet mode      \n"
     "                                                       \n"
     "You can give it a filepath as an argument, in which    \n"
     "case that file will be analyzed. If no filepath is     \n"
@@ -47,12 +42,8 @@ void print_help() {
 }
 
 int main(int argc, char *argv[]) {
-  bool print_json = false;
-  bool quiet = false;
   bool time = false;
-  bool check = true;
-
-  std::filesystem::path fp = null_fp;
+  std::list<std::filesystem::path> fps;
   Verily verily;
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -60,16 +51,8 @@ int main(int argc, char *argv[]) {
       verily.debug = !verily.debug;
     } else if (arg == "--parse-debug") {
       verily.parser.debug = !verily.parser.debug;
-    } else if (arg == "--inference-debug") {
-      verily.im.debug = !verily.im.debug;
-    } else if (arg == "--check") {
-      check = !check;
     } else if (arg == "--time") {
       time = !time;
-    } else if (arg == "--json") {
-      print_json = !print_json;
-    } else if (arg == "--quiet") {
-      quiet = !quiet;
     } else if (arg == "--help") {
       print_help();
       return 1;
@@ -85,7 +68,7 @@ int main(int argc, char *argv[]) {
     }
 
     else {
-      fp = arg;
+      fps.push_back(arg);
     }
   }
 
@@ -95,36 +78,19 @@ int main(int argc, char *argv[]) {
 
     if (setting == "debug") {
       _c.debug = !_c.debug;
-      _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
-    } else if (setting == "json") {
-      print_json = !print_json;
     } else if (setting == "time") {
       time = !time;
-    } else if (setting == "quiet") {
-      quiet = !quiet;
-    }
-
-    else if (setting == "debug=true") {
+    } else if (setting == "debug=true") {
       _c.debug = true;
-      _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
     } else if (setting == "debug=false") {
       _c.debug = false;
-      _c.im.debug = _c.debug;
       verily.parser.debug = verily.debug;
-    } else if (setting == "json=true") {
-      print_json = true;
-    } else if (setting == "json=false") {
-      print_json = false;
     } else if (setting == "time=true") {
       time = true;
     } else if (setting == "time=false") {
       time = false;
-    } else if (setting == "time=quiet") {
-      quiet = true;
-    } else if (setting == "time=quiet") {
-      quiet = false;
     }
 
     else if (setting.starts_with("require:")) {
@@ -164,21 +130,18 @@ int main(int argc, char *argv[]) {
         }
       }
     }
-
-    else if (!quiet) {
-      std::cout << "WARNING: Unknown setting " << setting
-                << "\n";
-    }
+    std::cout << "WARNING: Unknown setting " << setting << "\n";
   };
 
   std::chrono::high_resolution_clock::time_point start, stop;
   try {
-    if (fp != null_fp) {
-      // File mode
+    if (!fps.empty()) {
       if (time) {
         start = std::chrono::high_resolution_clock::now();
       }
-      verily.do_file(fp);
+      for (const auto &f : fps) {
+        verily.do_file(f);
+      }
       if (time) {
         stop = std::chrono::high_resolution_clock::now();
       }
@@ -189,10 +152,6 @@ int main(int argc, char *argv[]) {
       if (time) {
         std::cout << "WARNING: Cannot time in CLI mode\n";
         time = false;
-      } else if (quiet) {
-        std::cout
-            << "WARNING: Cannot use '--quiet' in CLI mode\n";
-        quiet = false;
       }
 
       std::cout << "Verily CLI mode: CTL+D / EOF to exit.\n";
@@ -213,22 +172,19 @@ int main(int argc, char *argv[]) {
         cur_statement += line;
 
         if (cur_statement.ends_with(';')) {
-          // Execute statement
           if (verily.debug) {
             std::cout << "Processing CLI statement "
                       << cur_statement << "\n";
           }
-
           try {
-            verily.append_parse(cur_statement, fp);
-
+            verily.append_parse(cur_statement, null_fp);
             while (!verily.parser.ts.done()) {
               const ASTNode global =
-                  verily.parse_and_process(fp);
+                  verily.parse_and_process(null_fp);
               for (const auto &stmt : global.children) {
-                if (stmt == "HELP") {
+                if (stmt.text.text == "HELP") {
                   print_help();
-                } else if (stmt == "QUIT") {
+                } else if (stmt.text.text == "QUIT") {
                   is_running = false;
                   break;
                 }
@@ -239,8 +195,6 @@ int main(int argc, char *argv[]) {
           } catch (...) {
             std::cout << "Unknown error!\n";
           }
-
-          // Clear
           cur_statement.clear();
         }
       }
@@ -250,17 +204,8 @@ int main(int argc, char *argv[]) {
       }
     }
   } catch (std::runtime_error &_e) {
-    const auto t = verily.parser.ts.cur();
-    std::cout << "Near " << t.file << ":" << t.line << "."
-              << t.col << '\n';
-    throw _e;
-  }
-
-  if (check) {
-    for (const auto &t : verily.im.get_all_facts()) {
-      verily.check_proof(t.second);
-      std::cout << "Verified " << t.first << '\n';
-    }
+    std::cerr << "ERROR:\n" << _e.what() << '\n';
+    return 7;
   }
 
   verily.ls();
@@ -272,15 +217,6 @@ int main(int argc, char *argv[]) {
             .count();
     std::cout << "Took " << (elapsed_us / 1'000.0) << "ms\n"
               << "\n";
-  }
-
-  if (print_json) {
-    std::ofstream f(fp.string() + ".json");
-    if (!f.is_open()) {
-      std::cout << "Failed to open json file\n";
-      return 4;
-    }
-    verily.json(f);
   }
 
   return 0;

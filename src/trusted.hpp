@@ -1,17 +1,17 @@
+/**
+ * @brief The trusted portion of verily. This relies on the C++
+ * standard library!
+ */
 
 #pragma once
 
-#include <cassert>
 #include <compare>
-#include <cstdint>
 #include <filesystem>
-#include <iostream>
 #include <list>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
-#include <sys/types.h>
 #include <variant>
 #include <vector>
 
@@ -20,18 +20,6 @@ static_assert(__cplusplus >= 2020'00ULL,
 
 /// A token with metadata about its type and location
 struct Token {
-  /// The text at this file location
-  std::string text = "";
-
-  /// The file this token came from
-  std::filesystem::path file = "N/A";
-
-  /// The line within the file
-  uintmax_t line = 0;
-
-  /// The column within the line within the file
-  uintmax_t col = 0;
-
   /// Construct a token
   Token(const std::string &_t, const std::filesystem::path &_f,
         const uintmax_t &_l, const uintmax_t &_c)
@@ -44,64 +32,25 @@ struct Token {
         col(_tok.col) {
   }
 
-  /// True iff the texts are the same (does NOT need to be at
-  /// the same location)
-  bool operator==(const Token &_other) const noexcept;
-
   /// For hashing
   std::strong_ordering
   operator<=>(const Token &_other) const noexcept;
-};
 
-/// A sequence of tokens used in parsing
-class TokenStream {
-public:
-  /// The tokens
-  std::vector<Token> data;
+  /// The text at this file location
+  std::string text = "";
 
-  /// The current index into data
-  uintmax_t pos;
+  /// The file this token came from
+  std::filesystem::path file = "N/A";
 
-  /// Implicit constructor
-  TokenStream() : data({}), pos(0) {
-  }
+  /// The line within the file
+  uintmax_t line = 0;
 
-  /// Initialize to the beginning of the token list
-  TokenStream(const std::vector<Token> &_tokens)
-      : data(_tokens), pos(0) {
-  }
-
-  /// True iff we have advanced passed the end of the stream
-  bool done() const noexcept;
-
-  /// Get the current token
-  Token cur() const noexcept;
-
-  /// Append some text to parse after everything else
-  void append(const std::vector<Token> &_to_append) noexcept;
-
-  /// Prepend some text to parse next
-  void prepend(const std::vector<Token> &_to_prepend) noexcept;
-
-  /// Advance to the next token
-  void next();
-
-  /// Get the current token, then advance to the next one
-  Token cur_next();
-
-  /// Assert that the current token is in 'what' and advance.
-  /// Returns which of the expected tokens was matched.
-  Token expect(std::set<std::string> what);
+  /// The column within the line within the file
+  uintmax_t col = 0;
 };
 
 /// A single node in an Abstract Syntax Tree (AST)
 struct ASTNode {
-  /// The text of this node
-  Token text;
-
-  /// The children of this node
-  std::vector<ASTNode> children;
-
   /// Construct with some text and children
   ASTNode(const Token &_text = Token("", "NULL", 0, 0),
           const std::vector<ASTNode> &_children = {});
@@ -115,15 +64,9 @@ struct ASTNode {
   /// True iff the text is equivalent and all the children are
   bool operator==(const ASTNode &_other) const noexcept;
 
-  /// True iff the root text is _other
-  bool operator==(const std::string &_other) const noexcept;
-
   /// True iff this node matches the other or any of its
   /// children do
   bool contains(const ASTNode &_what) const noexcept;
-
-  /// True iff this node's text matches or recurse on children
-  bool contains(const std::string &_what) const noexcept;
 
   /// Returns a COPY of this node, but with any instances
   /// equivalent to _to_replace replaced with _replace_with.
@@ -143,15 +86,6 @@ struct ASTNode {
   ASTNode set(const std::list<size_t> &_pos,
               const ASTNode &) const;
 
-  /// Passthrough to children.empty
-  bool empty() const noexcept;
-
-  /// Passthrough to children.size
-  size_t size() const noexcept;
-
-  /// Passthrough to children.at
-  ASTNode at(const size_t &_i) const;
-
   /// Returns true iff _to_examine is of the form _form with
   /// free variables _free_variables (whose substitutions are
   /// logged in _substitutions).
@@ -159,20 +93,25 @@ struct ASTNode {
                   std::set<ASTNode> &_free_variables,
                   std::list<std::pair<ASTNode, ASTNode>>
                       &_substitutions) const;
+
+  /// The text of this node
+  Token text;
+
+  /// The children of this node
+  std::vector<ASTNode> children;
 };
 
+/// A list of substitutions
 using Subs = std::list<std::pair<ASTNode, ASTNode>>;
 
-/// Prints an AST node as an S-expression
-std::ostream &operator<<(std::ostream &_strm,
-                         const ASTNode &_node);
+/// Returns substitutions which cause _to_freshen to not
+/// conflict with _against
+Subs freshen(const std::set<ASTNode> &_to_freshen,
+             const std::set<ASTNode> &_against);
 
 /// If all the requirements are met, the consequences are
 /// implied
 struct InferenceRule {
-  InferenceRule() {
-  }
-
   InferenceRule(const std::set<ASTNode> &_fvs,
                 const std::vector<ASTNode> &_reqs,
                 const ASTNode &_cons)
@@ -180,7 +119,10 @@ struct InferenceRule {
         consequence(_cons) {
   }
 
-  /// Independent of proof
+  /// Needed for stl
+  InferenceRule() {
+  }
+
   bool operator==(const InferenceRule &_other) const noexcept =
       default;
 
@@ -195,21 +137,9 @@ struct InferenceRule {
   /// this theorem
   ASTNode consequence;
 
-  /// Throws on failure
-  ASTNode apply(const std::vector<ASTNode> &_premises) const;
-
-  std::optional<ASTNode>
-  try_apply(const std::vector<ASTNode> &_premises,
-            Subs &_subs) const noexcept;
-
-  /// Silently returns none upon failure
-  std::optional<ASTNode> try_apply(
-      const std::vector<ASTNode> &_premises) const noexcept;
-
-  /// This applies ONCE to the largest subexpression and
-  /// returns the result.
-  ASTNode rewrite(const ASTNode &_upon,
-                  bool &_did_something) const;
+  /// Return all terms reachable in one rewrite. This will throw
+  /// if the rule is not unary!
+  std::set<ASTNode> rewrite(const ASTNode &_upon) const;
 
   /// Replace all instances of the given key with the given
   /// value
@@ -219,96 +149,75 @@ struct InferenceRule {
   /// `replace`, but for a bunch of pairs in a row
   InferenceRule replace(const Subs &_subs) const noexcept;
 
-  /// Repeated partial_apply
-  std::optional<InferenceRule> partial_apply(
-      const std::list<std::pair<size_t, ASTNode>> &_args)
-      const noexcept;
-
-  /// Repeated partial instantiation
-  InferenceRule
-  partial_instantiate(const Subs &_kv_pairs) const;
-
-  /// Create an ASTNode such that
-  /// from_ASTNode(this->to_ASTNode()) == *this
-  ASTNode to_ASTNode(const std::filesystem::path &_file,
-                     const uintmax_t &_line,
-                     const uintmax_t &_col) const noexcept;
-
-  /// Helper
-  ASTNode to_ASTNode(const Token &_pos) const noexcept;
-
-  /// Decode an ASTNode such that
-  /// from_ASTNode(this->to_ASTNode()) == *this
-  static InferenceRule from_ASTNode(const ASTNode &_from);
-
   /// A more general version of apply which operates on one
   /// argument at a time. Throws on match failure or if
   /// _position is out of range.
   std::optional<InferenceRule>
-  partial_apply(const size_t &_position,
-                const ASTNode &_value) const noexcept;
+  partial_apply(const size_t &_position, const ASTNode &_value,
+                Subs &_subs) const noexcept;
 
-  /// Partial apply, but for generics instead of arguments.
-  InferenceRule
-  partial_instantiate(const ASTNode &_generic_to_replace,
-                      const ASTNode &_value) const;
+  /// Repeated partial_apply
+  std::optional<InferenceRule> partial_apply(
+      const std::list<std::pair<size_t, ASTNode>> &_args,
+      Subs &_subs) const noexcept;
 
 protected:
+  /// Same as partial_apply, but without freshening first
+  std::optional<InferenceRule>
+  partial_apply_no_freshening(const size_t &_position,
+                              const ASTNode &_value,
+                              Subs &_subs) const noexcept;
+
   /// Get a list of all places where a rewrite would work in _t
   std::list<std::list<size_t>> get_rewrite_locations(
       const ASTNode &_t,
       const std::list<size_t> &_cur_pos) const;
 };
 
-/// Print a rule
-std::ostream &operator<<(std::ostream &, const InferenceRule &);
-
-/// {} is assumption, otherwise must be a rule application
+/// The ways we can derive a theorem. This is used by the
+/// secondary proof system.
 using Proof =
     std::variant<struct ApplicationStep,
                  struct InstantiationStep, struct RewriteStep,
                  struct Assumption>;
 
-///
+/// A fact (with proof)
+struct Theorem {
+  Theorem(const InferenceRule &_thm,
+          const std::shared_ptr<Proof> &_pf);
+
+  /// The thing that is known
+  InferenceRule thm;
+
+  /// How it is known
+  std::shared_ptr<Proof> pf;
+};
+
+/// Proof by rule application
 struct ApplicationStep {
   /// The rule beforehand
-  InferenceRule r;
-
-  /// Proof of the rule
-  std::shared_ptr<Proof> r_pf;
+  Theorem r;
 
   /// Which antecedent it targets
   size_t arg_index;
 
   /// What the rule was applied to
-  ASTNode arg;
-
-  /// Proof of the arg
-  std::shared_ptr<Proof> arg_pf;
+  Theorem arg;
 };
 
-///
+/// Proof by rule rewriting
 struct RewriteStep {
   /// The rule to be used
-  InferenceRule r;
-
-  /// Proof of the rule
-  std::shared_ptr<Proof> r_pf;
+  Theorem r;
 
   /// What the rule was applied to
-  ASTNode arg;
-
-  /// Proof of the arg
-  std::shared_ptr<Proof> arg_pf;
+  Theorem arg;
 };
 
-///
+/// Proof by rule instantiation
 struct InstantiationStep {
   /// The rule beforehand
-  InferenceRule r;
-
-  /// Proof of the rule
-  std::shared_ptr<Proof> r_pf;
+  Theorem r;
 
   /// Which free variable was replaced
   ASTNode fv;
@@ -317,7 +226,7 @@ struct InstantiationStep {
   ASTNode replacement;
 };
 
-///
+/// Proof by assumption
 struct Assumption {
   /// The thing assumed
   InferenceRule value;
@@ -327,15 +236,6 @@ struct Assumption {
 /// theorems
 class InferenceMaker {
 public:
-  /// A fact (with proof)
-  struct Theorem {
-    /// The thing that is known
-    InferenceRule thm;
-
-    /// How it is known
-    std::shared_ptr<Proof> pf;
-  };
-
   /// Keeps all the info
   struct Frame {
     /// Generics
@@ -363,18 +263,14 @@ public:
   /// Adds an axiomatic (EG not generic, no antecedents) AST
   /// without proof
   void add_assumption(const Token &_name,
-                      const ASTNode &_what) noexcept;
-
-  /// Adds a rule without proof
-  void add_assumption(const Token &_name,
                       const InferenceRule &_what) noexcept;
 
   /// Gets a theorem by name
   Theorem get_theorem_by_name(const std::string &_name) const;
 
   /// Gets a theorem by theorem
-  std::optional<Theorem>
-  get_theorem_by_value(const ASTNode &_thm) const noexcept;
+  std::optional<Theorem> get_theorem_by_value(
+      const InferenceRule &_thm) const noexcept;
 
   /// Get all facts from all existing frames. Returns a list of
   /// 2-tuples (name, theorem)
@@ -382,7 +278,7 @@ public:
   get_all_facts() const noexcept;
 
   /// List everything
-  void ls() const noexcept;
+  void ls(std::ostream &) const noexcept;
 
   /// Return _prefix + to_string(i), where i is the smallest
   /// integer where the result is unique
@@ -412,31 +308,32 @@ public:
   /// Get the goals of the current frame only
   std::list<ASTNode> get_current_goals() const;
 
-  ///
-  void name_theorem(const ASTNode &_thm, const Token &_name);
+  /// Find the theorem with the given value, then name it
+  void name_theorem(const InferenceRule &_thm,
+                    const Token &_name);
 
-  ///
+  /// Find the theorem with the existing name, then duplicate it
+  /// under the new name
   void duplicate_theorem(const Token &_existing_name,
                          const Token &_new_name);
 
-  ///
+  /// Use a unary rule to rewrite some target and save the
+  /// result
   void rewrite(const Token &_rule_name, const Token &_target,
                const Token &_as);
 
-  ///
+  /// Derive a new theorem by instantiating a single free
+  /// variable in an existing one
   void partially_instantiate(const Token &_rule_name,
                              const ASTNode &_fv_to_replace,
                              const ASTNode &_replace_with,
                              const Token &_as);
 
-  ///
+  /// Derive a new theorem by partially applying one on another
   void partially_apply(const Token &_rule_name,
                        const size_t &_arg_index,
                        const Token &_arg_name,
                        const Token &_as);
-
-  /// If true, prints some extra info
-  bool debug = false;
 
 private:
   /// Adds a theorem
@@ -447,11 +344,12 @@ private:
   std::list<Frame> frames = {Frame()};
 };
 
-/// Print a theorem
-std::ostream &operator<<(std::ostream &,
-                         const InferenceMaker::Theorem &);
+/// Prints an AST node as an S-expression
+std::ostream &operator<<(std::ostream &_strm,
+                         const ASTNode &_node);
 
-/// Returns substitutions which cause _to_freshen to not
-/// conflict with _against
-Subs freshen(const std::set<ASTNode> &_to_freshen,
-             const std::set<ASTNode> &_against);
+/// Print a rule
+std::ostream &operator<<(std::ostream &, const InferenceRule &);
+
+/// Print a theorem
+std::ostream &operator<<(std::ostream &, const Theorem &);

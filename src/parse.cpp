@@ -18,6 +18,71 @@ const static std::set<char> operator_chars({
     '+', '=', '\\', '|', '<', '>', '?', '/',
 });
 
+bool TokenStream::done() const noexcept {
+  return pos >= data.size();
+}
+
+Token TokenStream::cur() const noexcept {
+  if (pos >= data.size()) {
+    return Token("EOF", "NULL", 0, 0);
+  }
+  return data.at(pos);
+}
+
+void TokenStream::append(
+    const std::vector<Token> &_to_append) noexcept {
+  for (const auto &tok : _to_append) {
+    data.push_back(tok);
+  }
+}
+
+void TokenStream::prepend(
+    const std::vector<Token> &_to_prepend) noexcept {
+  std::vector<Token> new_data;
+  new_data.assign(_to_prepend.begin(), _to_prepend.end());
+  for (size_t i = pos; i < data.size(); ++i) {
+    new_data.push_back(data[i]);
+  }
+  pos = 0;
+  data.assign(new_data.begin(), new_data.end());
+}
+
+void TokenStream::next() {
+  ++pos;
+}
+
+Token TokenStream::cur_next() {
+  const auto out = cur();
+  next();
+  return out;
+}
+
+Token TokenStream::expect(std::set<std::string> what) {
+  const auto cur_tok = cur();
+  if (!what.contains(cur_tok.text)) {
+    std::stringstream what_ss;
+    what_ss << "{";
+    bool first = true;
+    for (const auto &s : what) {
+      if (first) {
+        first = false;
+      } else {
+        what_ss << ", ";
+      }
+      what_ss << '"' << s << '"';
+    }
+    what_ss << "}";
+
+    throw std::runtime_error(
+        "Expected " + what_ss.str() + ", but saw " +
+        cur_tok.text + " at " + cur_tok.file.string() + ":" +
+        std::to_string(cur_tok.line) + "." +
+        std::to_string(cur_tok.col));
+  }
+  next();
+  return cur_tok;
+}
+
 /**
  * @brief Ignores the text of _t and attempts to apply _r using
  * adjacent arguments of _t. This is NOT recursive!
@@ -29,25 +94,14 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
   std::vector<ASTNode> out;
   _did_change = false;
 
-  // std::cout << "Parsing [";
-  // for (const auto &t : _t) {
-  //   std::cout << ' ' << t;
-  // }
-  // std::cout << "]\nWRT rule " << _rule << '\n';
-
   // TODO: Move window other direction
   for (size_t i = 0; i < _t.size(); ++i) {
     std::optional<InferenceRule> r = _rule;
     for (size_t arg = 0;
          arg < w && r.has_value() && i + arg < _t.size();
          ++arg) {
-      // std::cout << "Partially applying w/ arg "
-      //           << _t.at(i + arg) << " as 0 of " << r.value()
-      //           << '\n';
-      r = r.value().partial_apply(0, _t.at(i + arg));
-      // if (!r.has_value()) {
-      //   std::cout << "Failure!\n";
-      // }
+      Subs subs;
+      r = r.value().partial_apply(0, _t.at(i + arg), subs);
     }
 
     if (r.has_value() && r->requirements.empty()) {
@@ -473,7 +527,7 @@ ASTNode Parser::parse_proof() {
     if (t == "forward" || t == "fw") {
       const auto name = ts.cur_next();
       ASTNode on(Token(name, "ON"));
-      ASTNode as(Token(name, "AS"));
+      ASTNode as(Token(name, "NULL"));
       if (ts.cur().text == "on") {
         ts.next();
         do {
@@ -485,7 +539,7 @@ ASTNode Parser::parse_proof() {
       }
       if (ts.cur().text == "as") {
         ts.expect({"as"});
-        as.children.push_back(ts.cur_next());
+        as.text = ts.cur_next();
       }
       if (ts.cur().text == "at") {
         ts.expect({"at"});
@@ -500,13 +554,13 @@ ASTNode Parser::parse_proof() {
     } else if (t == "rewrite" || t == "rw") {
       const auto name = ts.cur_next();
       ASTNode on(Token(name, "ON"));
-      ASTNode as(Token(name, "AS"));
+      ASTNode as(Token(name, "NULL"));
       const auto choice = ts.expect({"on", "at"});
       on.children.push_back(ts.cur_next());
       if (choice.text == "on") {
         if (ts.cur().text == "as") {
           ts.expect({"as"});
-          as.children.push_back(ts.cur_next());
+          as.text = ts.cur_next();
         }
       } else {
         as.children.push_back(on.children.front());
@@ -578,10 +632,10 @@ ASTNode Parser::parse_proof() {
       }
       ts.expect({"on"});
       const auto rule_name = ts.cur_next();
-      ASTNode as(Token(rule_name, "AS"));
+      ASTNode as(Token(rule_name, "NULL"));
       if (ts.cur().text == "as") {
         ts.expect({"as"});
-        as.children.push_back(ts.cur_next());
+        as.text = ts.cur_next();
       }
       pf.children.push_back(ASTNode(Token(tok, "USE"),
                                     {vk_pairs, rule_name, as}));

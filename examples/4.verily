@@ -33,7 +33,7 @@ axiom or_deduction:
   deduce A implies C
 ;
 
-include "sequent_calc.verily";
+include "std/sequent_calc.verily";
 
 theorem:
   over d, e, f, g
