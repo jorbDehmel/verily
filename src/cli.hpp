@@ -54,6 +54,12 @@ public:
   void process_proof(const ASTNode &_goal,
                      const ASTNode &_proof, const Token &_name);
 
+  /// Check a proof
+  void
+  check_proof(const InferenceRule &_thm,
+              const std::shared_ptr<Proof> &_pf,
+              const std::set<InferenceRule> &_assumptions = {});
+
   /// Manages known information
   InferenceMaker im;
 

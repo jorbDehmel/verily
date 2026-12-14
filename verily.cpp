@@ -210,6 +210,12 @@ int main(int argc, char *argv[]) {
 
   verily.ls();
 
+  std::cout << '\n';
+  for (const auto &thm : verily.im.get_all_facts()) {
+    verily.check_proof(thm.second.thm, thm.second.pf);
+    std::cout << "Verified " << thm.first << ".\n";
+  }
+
   if (time) {
     const auto elapsed_us =
         std::chrono::duration_cast<std::chrono::microseconds>(

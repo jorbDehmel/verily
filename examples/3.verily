@@ -21,9 +21,9 @@ by {
   ls
   bw and_intro
   wts 0 == 0 {
-    fw x_eq_x
+    bw x_eq_x
   }
   wts 1 == 1 {
-    fw x_eq_x
+    bw x_eq_x
   }
 }

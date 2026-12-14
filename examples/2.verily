@@ -16,4 +16,5 @@ by {
   fw 0_is_even as 0_is_even_thm
   fw plus_2_is_even on 0_is_even_thm as 2_is_even
   bw plus_2_is_even
+  fw 2_is_even
 }

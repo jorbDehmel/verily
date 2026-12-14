@@ -1,6 +1,12 @@
 include "std/std.verily";
 include "std/eq.verily";
 
+axiom or_elim:
+  over a
+  given a or a
+  deduce a
+;
+
 axiom a1: deduce a == b;
 axiom a2: deduce b == c;
 
@@ -33,8 +39,12 @@ axiom or_deduction:
   deduce A implies C
 ;
 
-include "std/sequent_calc.verily";
-
+# if d == e {
+#   since e == f, have d == f
+#   since f == g, have d == g
+# } else if d == f {
+#   since f == g, have d == g
+# }
 theorem:
   over d, e, f, g
   given
@@ -43,10 +53,30 @@ theorem:
     f == g
   deduce d == g
 by {
+  have d == e or d == f as d_eq_e_or_f
   have e == f as e_eq_f
   have f == g as f_eq_g
-  fw eq_trans on e_eq_f, f_eq_g
-  fw derives_intro on h0
-  bw derives_elim
-  bw derives_intro
+  fw eq_trans on e_eq_f, f_eq_g as e_eq_g
+
+  lemma:
+    given d == e
+    deduce d == g
+  by {
+    have d == e as d_eq_e
+    fw eq_trans on d_eq_e, e_eq_f as d_eq_f
+    fw eq_trans on d_eq_f, f_eq_g
+  }
+
+  lemma:
+    given d == f
+    deduce d == g
+  by {
+    have d == f as d_eq_f
+    fw eq_trans on d_eq_f, f_eq_g
+  }
+  ls
+
+  rw l1 on d_eq_e_or_f as d_eq_e_or_f
+  rw l2 on d_eq_e_or_f as d_eq_e_or_f
+  fw or_elim on d_eq_e_or_f
 }

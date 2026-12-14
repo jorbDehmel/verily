@@ -1,4 +1,8 @@
 #include "trusted.hpp"
+#include <compare>
+#include <iostream>
+#include <string>
+#include <variant>
 
 template <typename T>
 Subs freshen(const std::set<ASTNode> &_to_freshen,
@@ -15,6 +19,10 @@ Subs freshen(const std::set<ASTNode> &_to_freshen,
     }
   }
   return out;
+}
+
+bool Token::operator==(const Token &_other) const noexcept {
+  return text == _other.text;
 }
 
 std::strong_ordering
@@ -37,20 +45,25 @@ ASTNode::ASTNode(const Token &_text,
   }
 }
 
-bool ASTNode::operator<(const ASTNode &_other) const noexcept {
-  if (text.text < _other.text.text) {
-    return true;
-  } else if (children.size() < _other.children.size()) {
-    return true;
-  } else if (children.size() > _other.children.size()) {
-    return false;
+std::strong_ordering
+ASTNode::operator<=>(const ASTNode &_other) const noexcept {
+  const auto text_cmp = (text <=> _other.text);
+  if (text_cmp != std::strong_ordering::equal) {
+    return text_cmp;
+  }
+  const auto size_cmp =
+      (children.size() <=> _other.children.size());
+  if (size_cmp != std::strong_ordering::equal) {
+    return size_cmp;
   }
   for (size_t i = 0; i < children.size(); ++i) {
-    if (children.at(i) < _other.children.at(i)) {
-      return true;
+    const auto child_cmp =
+        (children.at(i) <=> _other.children.at(i));
+    if (child_cmp != std::strong_ordering::equal) {
+      return child_cmp;
     }
   }
-  return false;
+  return std::strong_ordering::equal;
 }
 
 InferenceRule
@@ -374,18 +387,42 @@ void InferenceMaker::add_assumption(
                                         Assumption(_what))));
 }
 
+void InferenceMaker::add_axiom(
+    const Token &_name, const InferenceRule &_what) noexcept {
+  add_theorem(_name, Theorem(_what, std::make_shared<Proof>(
+                                        Axiom(_what))));
+}
+
 const Theorem InferenceMaker::add_theorem(const Token &_name,
                                           const Theorem &_thm) {
   const Token name = Token(_name, fix_name(_name.text, "t"));
   frames.back().theorems.insert_or_assign(name, _thm);
 
   // erase goal (if present)
-  if (_thm.thm.requirements.empty() &&
-      _thm.thm.free_variables.empty()) {
+  if (_thm.thm.free_variables.empty()) {
+    bool did_something = false;
     std::erase_if(frames.back().goals,
                   [&](const ASTNode &entry) {
-                    return entry == _thm.thm.consequence;
+                    if (entry == _thm.thm.consequence) {
+                      did_something = true;
+                      return true;
+                    }
+                    return false;
                   });
+    std::erase_if(
+        frames.back().pending_goals,
+        [&](const std::tuple<ASTNode, std::vector<ASTNode>,
+                             Theorem> &entry) {
+          if (InferenceRule({}, {}, std::get<0>(entry)) ==
+              _thm.thm) {
+            did_something = true;
+            return true;
+          }
+          return false;
+        });
+    if (did_something) {
+      frames.back().closed_goals.push_back(_thm);
+    }
   }
   return _thm;
 }
@@ -436,7 +473,7 @@ void InferenceMaker::ls(std::ostream &_strm) const noexcept {
     _strm << "Frame " << i << ":\n";
     ++i;
     for (const auto &p : frame.theorems) {
-      _strm << "  " << p.first << ": " << p.second << '\n';
+      _strm << "  " << p.first << ": " << p.second.thm << '\n';
     }
     if (!frame.goals.empty()) {
       _strm << "  Goals: ";
@@ -505,26 +542,33 @@ void InferenceMaker::push(
 
 void InferenceMaker::pop() {
   if (frames.size() > 1) {
-    const auto popped = frames.back();
+    auto popped = frames.back();
     frames.pop_back();
 
+    std::set<ASTNode> seen_assumptions;
     std::vector<ASTNode> frame_assumptions;
     for (const auto &p : popped.theorems) {
       const auto name = p.first;
       const auto thm = p.second;
       if (std::holds_alternative<Assumption>(*thm.pf)) {
-        if (!thm.thm.requirements.empty()) {
+        if (!thm.thm.requirements.empty() ||
+            !thm.thm.free_variables.empty()) {
           throw std::runtime_error(
               "Assumption has non-empty antecedent: How did "
               "you even do that?");
         }
+        if (seen_assumptions.contains(thm.thm.consequence)) {
+          continue;
+        }
         frame_assumptions.push_back(thm.thm.consequence);
+        seen_assumptions.insert(thm.thm.consequence);
       }
     }
 
     for (const auto &g : popped.goals) {
-      if (!get_theorem_by_value(InferenceRule({}, {}, g))
-               .has_value()) {
+      const auto res =
+          get_theorem_by_value(InferenceRule({}, {}, g));
+      if (!res.has_value()) {
         throw std::runtime_error(
             "Unresolved goal(s) at end of frame");
       }
@@ -578,10 +622,17 @@ void InferenceMaker::pop() {
                 Theorem(InferenceRule({}, {}, pf.first),
                         pf.second))));
       }
+      popped.closed_goals.push_back(cur_rule);
+    }
 
+    for (const auto &g : popped.closed_goals) {
+      const auto r =
+          InferenceRule(popped.generics, frame_assumptions,
+                        g.thm.consequence);
       add_theorem(
-          Token(goal.text, fresh_with_prefix("t")),
-          Theorem(InferenceRule({}, {}, goal), cur_rule.pf));
+          Token(g.thm.consequence.text, fresh_with_prefix("t")),
+          Theorem(r, std::make_shared<Proof>(
+                         AbstractionStep(r, g.pf))));
     }
   } else {
     throw std::runtime_error("Attempted to pop global frame!");
@@ -764,14 +815,22 @@ void print_pf(const Proof &_p, std::ostream &_strm) {
     _strm << ") by " << v.r << "(pf: ";
     print_pf(*v.r.pf, _strm);
     _strm << ")";
+  } else if (std::holds_alternative<AbstractionStep>(_p)) {
+    const auto v = std::get<AbstractionStep>(_p);
+    _strm << "abs " << v.r << " (pf: ";
+    print_pf(*v.pf, _strm);
+    _strm << ")";
   } else if (std::holds_alternative<Assumption>(_p)) {
     const auto v = std::get<Assumption>(_p);
     _strm << "assumption";
+  } else if (std::holds_alternative<Axiom>(_p)) {
+    const auto v = std::get<Axiom>(_p);
+    _strm << "axiom";
   }
 
   else {
     throw std::runtime_error(
-        "Internal error: Unexpected proof type");
+        "Internal error: Unexpected proof type when printing");
   }
 }
 
@@ -781,55 +840,4 @@ std::ostream &operator<<(std::ostream &_strm,
   print_pf(*_thm.pf, _strm);
   _strm << ")";
   return _strm;
-}
-
-Theorem::Theorem(const InferenceRule &thm,
-                 const std::shared_ptr<Proof> &_pf) {
-  const auto pf = *_pf;
-  if (std::holds_alternative<ApplicationStep>(pf)) {
-    const auto v = std::get<ApplicationStep>(pf);
-    Subs subs;
-    const auto arg = v.arg.thm;
-    if (!arg.requirements.empty() ||
-        !arg.free_variables.empty()) {
-      throw std::runtime_error(
-          "Malformed argument in application");
-    }
-    const auto res = v.r.thm.partial_apply(
-        v.arg_index, arg.consequence, subs);
-    if (res != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Invalid application");
-    }
-  } else if (std::holds_alternative<InstantiationStep>(pf)) {
-    const auto v = std::get<InstantiationStep>(pf);
-    const auto res = v.r.thm.replace(v.fv, v.replacement);
-    if (res != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Invalid instantiation");
-    }
-  } else if (std::holds_alternative<RewriteStep>(pf)) {
-    const auto v = std::get<RewriteStep>(pf);
-    const auto arg = v.arg.thm;
-    if (!arg.requirements.empty() ||
-        !arg.free_variables.empty()) {
-      throw std::runtime_error(
-          "Malformed argument in application");
-    }
-    const auto res = v.r.thm.rewrite(arg.consequence);
-    if (!res.contains(thm.consequence)) {
-      throw std::runtime_error(
-          "Proof check failure: Invalid rewrite");
-    }
-  } else if (std::holds_alternative<Assumption>(pf)) {
-    const auto v = std::get<Assumption>(pf);
-    if (v.value != thm) {
-      throw std::runtime_error(
-          "Proof construction failure: Invalid assumption");
-    }
-  } else {
-    throw std::runtime_error(
-        "Internal error: Unexpected proof type during theorem "
-        "construction");
-  }
 }

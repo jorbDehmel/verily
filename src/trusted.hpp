@@ -32,6 +32,9 @@ struct Token {
         col(_tok.col) {
   }
 
+  /// For comparison
+  bool operator==(const Token &_other) const noexcept;
+
   /// For hashing
   std::strong_ordering
   operator<=>(const Token &_other) const noexcept;
@@ -55,13 +58,9 @@ struct ASTNode {
   ASTNode(const Token &_text = Token("", "NULL", 0, 0),
           const std::vector<ASTNode> &_children = {});
 
-  /// Text has higher precedence than number of children which
-  /// has higher precedence than any child. The i-th child has
-  /// precedence over the (i + 1)-th.
-  /// This is NOT necessarily a reduction order!
-  bool operator<(const ASTNode &_other) const noexcept;
+  std::strong_ordering
+  operator<=>(const ASTNode &_other) const noexcept;
 
-  /// True iff the text is equivalent and all the children are
   bool operator==(const ASTNode &_other) const noexcept;
 
   /// True iff this node matches the other or any of its
@@ -123,8 +122,11 @@ struct InferenceRule {
   InferenceRule() {
   }
 
-  bool operator==(const InferenceRule &_other) const noexcept =
-      default;
+  bool
+  operator==(const InferenceRule &) const noexcept = default;
+
+  std::strong_ordering
+  operator<=>(const InferenceRule &) const noexcept = default;
 
   /// The free variables over both the requirements and
   /// the consequence
@@ -179,13 +181,11 @@ protected:
 using Proof =
     std::variant<struct ApplicationStep,
                  struct InstantiationStep, struct RewriteStep,
-                 struct Assumption>;
+                 struct Assumption, struct AbstractionStep,
+                 struct Axiom>;
 
 /// A fact (with proof)
 struct Theorem {
-  Theorem(const InferenceRule &_thm,
-          const std::shared_ptr<Proof> &_pf);
-
   /// The thing that is known
   InferenceRule thm;
 
@@ -226,7 +226,22 @@ struct InstantiationStep {
   ASTNode replacement;
 };
 
-/// Proof by assumption
+/// Proof by lemma / abstraction
+struct AbstractionStep {
+  /// The rule AFTERWARDS
+  InferenceRule r;
+
+  /// Proof of the consequent, given the antecedents
+  std::shared_ptr<Proof> pf;
+};
+
+/// Proof by axiom
+struct Axiom {
+  /// The thing assumed
+  InferenceRule value;
+};
+
+/// Proof by assumption (this is used within abstractions)
 struct Assumption {
   /// The thing assumed
   InferenceRule value;
@@ -247,6 +262,9 @@ public:
     /// Statements currently being proven
     std::list<ASTNode> goals;
 
+    /// Goals which have been completely closed
+    std::list<Theorem> closed_goals;
+
     /// A list of 3-tuples, each of which is (goal,
     /// pending_proof_of, fw_rule), where pending_proof_of is a
     /// list of later goals whose proof must be inserted.
@@ -260,10 +278,13 @@ public:
                       const Theorem &_rule,
                       const ASTNode &_goal);
 
-  /// Adds an axiomatic (EG not generic, no antecedents) AST
-  /// without proof
+  /// Adds an assumption (different from axiom)
   void add_assumption(const Token &_name,
                       const InferenceRule &_what) noexcept;
+
+  /// Adds an axiom
+  void add_axiom(const Token &_name,
+                 const InferenceRule &_what) noexcept;
 
   /// Gets a theorem by name
   Theorem get_theorem_by_name(const std::string &_name) const;
