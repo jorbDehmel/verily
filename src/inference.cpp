@@ -5,7 +5,7 @@ Theorem InferenceMaker::get_theorem_by_name(
   for (auto rit = frames.rbegin(); rit != frames.rend();
        ++rit) {
     for (const auto &p : rit->theorems) {
-      if (p.first.text == _name) {
+      if (p.first == _name) {
         return p.second;
       }
     }
@@ -40,7 +40,7 @@ void InferenceMaker::add_axiom(
 
 const Theorem InferenceMaker::add_theorem(const Token &_name,
                                           const Theorem &_thm) {
-  const Token name = Token(_name, fix_name(_name.text, "t"));
+  const Token name = fix_name(_name, "t");
   frames.back().theorems.insert_or_assign(name, _thm);
 
   // erase goal (if present)
@@ -156,7 +156,7 @@ std::string InferenceMaker::fresh_with_prefix(
   auto name_is_used = [&](const std::string &_name) {
     for (const auto &frame : frames) {
       for (const auto &entry : frame.theorems) {
-        if (entry.first.text == _name) {
+        if (entry.first == _name) {
           return true;
         }
       }
@@ -181,14 +181,20 @@ std::string InferenceMaker::fix_name(
 }
 
 void InferenceMaker::push(
+    const Token &_name,
     const std::set<ASTNode> &_generics) noexcept {
-  frames.push_back(Frame{.generics = _generics});
+  frames.push_back(Frame{.name = _name, .generics = _generics});
 }
 
 void InferenceMaker::pop() {
   if (frames.size() > 1) {
     auto popped = frames.back();
     frames.pop_back();
+
+    // Abort!
+    if (popped.name == "NULL") {
+      return;
+    }
 
     std::set<ASTNode> seen_assumptions;
     std::vector<ASTNode> frame_assumptions;
@@ -274,19 +280,10 @@ void InferenceMaker::pop() {
       const auto r =
           InferenceRule(popped.generics, frame_assumptions,
                         g.thm.consequence);
-      add_theorem(
-          Token(g.thm.consequence.text, fresh_with_prefix("t")),
-          Theorem(r, std::make_shared<Proof>(
-                         AbstractionStep(r, g.pf))));
+      add_theorem(fresh_with_prefix("t"),
+                  Theorem(r, std::make_shared<Proof>(
+                                 AbstractionStep(r, g.pf))));
     }
-  } else {
-    throw std::runtime_error("Attempted to pop global frame!");
-  }
-}
-
-void InferenceMaker::abort_frame() {
-  if (frames.size() > 1) {
-    frames.pop_back();
   } else {
     throw std::runtime_error("Attempted to pop global frame!");
   }
@@ -310,7 +307,7 @@ void InferenceMaker::name_theorem(const InferenceRule &_thm,
   const auto res = get_theorem_by_value(_thm);
   if (!res.has_value()) {
     throw std::runtime_error("Failed to find proof of " +
-                             _name.text);
+                             _name);
   }
   add_theorem(_name, res.value());
 }
@@ -322,7 +319,7 @@ void InferenceMaker::duplicate_theorem(
   for (auto rit = frames.rbegin(); rit != frames.rend();
        ++rit) {
     for (const auto &p : rit->theorems) {
-      if (p.first.text == _existing_name.text) {
+      if (p.first == _existing_name) {
         res = p.second;
         break;
       }
@@ -331,7 +328,7 @@ void InferenceMaker::duplicate_theorem(
 
   if (!res.has_value()) {
     throw std::runtime_error("Failed to duplicate " +
-                             _existing_name.text);
+                             _existing_name);
   }
   add_theorem(_new_name, res.value());
 }
@@ -339,8 +336,8 @@ void InferenceMaker::duplicate_theorem(
 void InferenceMaker::rewrite(const Token &_rule_name,
                              const Token &_target,
                              const Token &_as) {
-  const auto rule = get_theorem_by_name(_rule_name.text);
-  const auto ante = get_theorem_by_name(_target.text);
+  const auto rule = get_theorem_by_name(_rule_name);
+  const auto ante = get_theorem_by_name(_target);
   const auto res = rule.thm.rewrite(ante.thm.consequence);
 
   if (res.empty()) {
@@ -357,7 +354,7 @@ void InferenceMaker::rewrite(const Token &_rule_name,
 void InferenceMaker::partially_instantiate(
     const Token &_rule_name, const ASTNode &_fv_to_replace,
     const ASTNode &_replace_with, const Token &_as) {
-  const auto rule = get_theorem_by_name(_rule_name.text);
+  const auto rule = get_theorem_by_name(_rule_name);
   Subs subs;
   const auto res =
       rule.thm.replace(_fv_to_replace, _replace_with);
@@ -371,8 +368,8 @@ void InferenceMaker::partially_apply(const Token &_rule_name,
                                      const size_t &_arg_index,
                                      const Token &_arg_name,
                                      const Token &_as) {
-  const auto rule = get_theorem_by_name(_rule_name.text);
-  const auto arg = get_theorem_by_name(_arg_name.text);
+  const auto rule = get_theorem_by_name(_rule_name);
+  const auto arg = get_theorem_by_name(_arg_name);
 
   if (!arg.thm.requirements.empty() ||
       !arg.thm.free_variables.empty()) {
@@ -396,9 +393,9 @@ void InferenceMaker::partially_apply(const Token &_rule_name,
 std::ostream &operator<<(std::ostream &_strm,
                          const ASTNode &_node) {
   if (_node.children.empty()) {
-    _strm << _node.text.text;
+    _strm << _node.text;
   } else {
-    _strm << "(" << _node.text.text;
+    _strm << "(" << _node.text;
     for (const auto &child : _node.children) {
       _strm << " " << child;
     }

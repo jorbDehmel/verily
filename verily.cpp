@@ -74,7 +74,7 @@ int main(int argc, char *argv[]) {
 
   verily.meta_handler = [&](Verily &_c,
                             const ASTNode &_call) -> void {
-    const auto setting = _call.children.at(0).text.text;
+    const auto setting = _call.children.at(0).text;
 
     if (setting == "debug") {
       _c.debug = !_c.debug;
@@ -179,16 +179,14 @@ int main(int argc, char *argv[]) {
           try {
             verily.append_parse(cur_statement, null_fp);
             while (!verily.parser.ts.done()) {
-              const ASTNode global =
-                  verily.parse_and_process(null_fp);
-              for (const auto &stmt : global.children) {
-                if (stmt.text.text == "HELP") {
-                  print_help();
-                } else if (stmt.text.text == "QUIT") {
-                  is_running = false;
-                  break;
-                }
+              const auto stmt = verily.parser.parse_statement();
+              if (stmt.text == "HELP") {
+                print_help();
+              } else if (stmt.text == "QUIT") {
+                is_running = false;
+                break;
               }
+              verily.process_statement(stmt, null_fp);
             }
           } catch (std::runtime_error &_e) {
             std::cout << "Caught error: " << _e.what() << "\n";

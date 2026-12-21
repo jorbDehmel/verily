@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <functional>
 #include <iostream>
-#include <vector>
 
 /// Processes ASTNode commands and provides other creature
 /// comforts.
@@ -25,19 +24,7 @@ public:
   inline void
   append_parse(const std::string &_str,
                const std::filesystem::path &_cur_path) {
-    const auto tokens = lex_text(_str, _cur_path).data;
-    parser.ts.append(tokens);
-  }
-
-  /// Parse and process a statement
-  inline ASTNode
-  parse_and_process(const std::filesystem::path &_cur_path) {
-    const auto stmt = parser.parse_statement();
-    if (debug) {
-      std::cout << "Parsed " << stmt << ", now processing.\n";
-    }
-    process_statement(stmt, _cur_path);
-    return stmt;
+    parser.ts.append(lex_text(_str, _cur_path));
   }
 
   /// Execute a statement
@@ -51,12 +38,11 @@ public:
   /// List all rules and theorems
   void ls() const noexcept;
 
-  /// Turns a 'by' block into an actual theorem
-  void process_proof(const ASTNode &_goal,
-                     const ASTNode &_proof, const Token &_name);
-
   /// Manages known information
   InferenceMaker im;
+
+  /// The current goal
+  ASTNode goal = ASTNode("NULL");
 
   /// Package manager
   PackageManager package_manager;

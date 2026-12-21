@@ -44,3 +44,8 @@
 - Moved stuff around, fixed `rw`
 - Rewrote secondary proof system
 - Reformatted changelog
+
+# 0.1.4 (12/20/2026)
+
+- Removed metadata from tokens themselves (no longer trusted)
+- Fixed metadata in CLI mode

@@ -1,5 +1,6 @@
 #include "parse.hpp"
 #include "inference.hpp"
+#include "trusted.hpp"
 #include <cassert>
 #include <fstream>
 #include <initializer_list>
@@ -25,27 +26,43 @@ bool TokenStream::done() const noexcept {
 
 Token TokenStream::cur() const noexcept {
   if (pos >= data.size()) {
-    return Token("EOF", "NULL", 0, 0);
+    return "EOF";
   }
   return data.at(pos);
 }
 
-void TokenStream::append(
-    const std::vector<Token> &_to_append) noexcept {
-  for (const auto &tok : _to_append) {
+Location TokenStream::loc() const noexcept {
+  if (locs.empty()) {
+    std::cerr << "No location data: How?\n";
+    assert(false);
+  }
+  if (pos >= data.size()) {
+    return locs.back();
+  }
+  return locs.at(pos);
+}
+
+void TokenStream::append(const TokenStream &_other) noexcept {
+  for (const auto &tok : _other.data) {
     data.push_back(tok);
+  }
+  for (const auto &loc : _other.locs) {
+    locs.push_back(loc);
   }
 }
 
-void TokenStream::prepend(
-    const std::vector<Token> &_to_prepend) noexcept {
+void TokenStream::prepend(const TokenStream &_other) noexcept {
   std::vector<Token> new_data;
-  new_data.assign(_to_prepend.begin(), _to_prepend.end());
+  std::vector<Location> new_locs;
+  new_data.assign(_other.data.begin(), _other.data.end());
+  new_locs.assign(_other.locs.begin(), _other.locs.end());
   for (size_t i = pos; i < data.size(); ++i) {
     new_data.push_back(data[i]);
+    new_locs.push_back(locs[i]);
   }
   pos = 0;
   data.assign(new_data.begin(), new_data.end());
+  locs.assign(new_locs.begin(), new_locs.end());
 }
 
 void TokenStream::next() {
@@ -60,7 +77,7 @@ Token TokenStream::cur_next() {
 
 Token TokenStream::expect(std::set<std::string> what) {
   const auto cur_tok = cur();
-  if (!what.contains(cur_tok.text)) {
+  if (!what.contains(cur_tok)) {
     std::stringstream what_ss;
     what_ss << "{";
     bool first = true;
@@ -75,10 +92,7 @@ Token TokenStream::expect(std::set<std::string> what) {
     what_ss << "}";
 
     throw std::runtime_error("Expected " + what_ss.str() +
-                             ", but saw " + cur_tok.text +
-                             " at " + cur_tok.file + ":" +
-                             std::to_string(cur_tok.line) +
-                             "." + std::to_string(cur_tok.col));
+                             ", but saw " + cur_tok);
   }
   next();
   return cur_tok;
@@ -128,6 +142,7 @@ std::vector<ASTNode> apply_parse(const InferenceRule &_rule,
 TokenStream lex_text(const std::string &_text,
                      const std::filesystem::path &_fp) {
   std::vector<Token> out;
+  std::vector<Location> locs;
   int line = 1;
   int col = 0;
   std::string cur;
@@ -137,7 +152,8 @@ TokenStream lex_text(const std::string &_text,
   const auto add_tok = [&]() {
     if (!cur.empty()) {
       if (!in_comment) {
-        out.push_back(Token(cur, _fp, line, col - cur.size()));
+        out.push_back(cur);
+        locs.push_back(Location(_fp, line, col));
       }
       cur.clear();
     }
@@ -197,7 +213,7 @@ TokenStream lex_text(const std::string &_text,
     }
   }
   add_tok();
-  return TokenStream(out);
+  return TokenStream(out, locs);
 }
 
 std::string load_file(const std::filesystem::path &_fp) {
@@ -219,201 +235,295 @@ TokenStream lex_file(const std::filesystem::path &_fp) {
 
 // Parses a single statement
 ASTNode Parser::parse_statement() {
-  const Token tok = ts.cur_next();
-  const std::string t = tok.text;
+  const Token t = ts.cur_next();
   if (debug) {
     std::cout << "parse_statement at " << t << '\n';
   }
   if (t == ";") {
-    return ASTNode(Token(tok, "NULL"));
+    return ASTNode("NULL");
   } else if (t == "ls") {
-    return ASTNode(Token(tok, "LS"));
+    return ASTNode("LS");
   } else if (t == "quit") {
-    return ASTNode(Token(tok, "QUIT"));
+    return ASTNode("QUIT");
   } else if (t == "help") {
-    return ASTNode(Token(tok, "HELP"));
+    return ASTNode("HELP");
   } else if (t == "{") {
-    ASTNode out(Token(tok, "SCOPE"));
-    while (!ts.done() && ts.cur().text != "}") {
+    ASTNode out("SCOPE");
+    while (!ts.done() && ts.cur() != "}") {
       out.children.push_back(parse_statement());
     }
     ts.next();
     return out;
   } else if (t == "include" || t == "import") {
     const auto written = ts.cur_next();
-    return ASTNode(
-        Token(Token(tok, "INCLUDE")),
-        {Token(written, written.text.substr(
-                            1, written.text.size() - 2))});
+    return ASTNode(Token("INCLUDE"),
+                   {written.substr(1, written.size() - 2)});
   } else if (t == "setting" || t == "option" || t == "meta") {
     const auto written = ts.cur_next();
-    return ASTNode(
-        Token(Token(tok, "META")),
-        {Token(written, written.text.substr(
-                            1, written.text.size() - 2))});
+    return ASTNode("META",
+                   {written.substr(1, written.size() - 2)});
   } else if (t == "notation") {
     std::string name = "NULL";
-    if (ts.cur().text != ":") {
-      name = ts.cur().text;
+    if (ts.cur() != ":") {
+      name = ts.cur();
       ts.next();
     }
     auto pos = ts.expect({":"});
-    ASTNode over_block(Token(pos, "OVER"));
-    if (ts.cur().text == "over") {
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "given" &&
-             ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
         over_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
     pos = ts.expect({"given"});
-    const ASTNode given_block(Token(pos, "GIVEN"),
-                              parse_expr().children);
+    const ASTNode given_block("GIVEN", parse_expr().children);
     pos = ts.expect({"deduce"});
-    const ASTNode deduce_block(Token(pos, "DEDUCE"),
-                               {parse_expr()});
+    const ASTNode deduce_block("DEDUCE", {parse_expr()});
 
-    ASTNode before(Token(pos, "BEFORE"));
-    if (ts.cur().text == "before") {
+    ASTNode before("BEFORE");
+    if (ts.cur() == "before") {
       ts.next();
       before.children.push_back(ts.cur_next());
     }
     const auto out =
-        ASTNode(Token(pos, "NOTATION"),
-                {Token(pos, name), over_block, given_block,
-                 deduce_block, before});
+        ASTNode("NOTATION", {name, over_block, given_block,
+                             deduce_block, before});
     return out;
   } else if (t == "axiom") {
     std::string name = "NULL";
-    if (ts.cur().text != ":") {
-      name = ts.cur().text;
+    if (ts.cur() != ":") {
+      name = ts.cur();
       ts.next();
     }
     auto pos = ts.expect({":"});
-    ASTNode over_block(Token(pos, "OVER"));
-    if (ts.cur().text == "over") {
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "given" &&
-             ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
         over_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
-    ASTNode given_block(Token(pos, "GIVEN"));
-    if (ts.cur().text == "given") {
+    ASTNode given_block("GIVEN");
+    if (ts.cur() == "given") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "deduce") {
         given_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
     pos = ts.expect({"deduce"});
-    ASTNode deduce_block(Token(pos, "DEDUCE"), {parse_expr()});
-    return ASTNode(Token(Token(tok, "AXIOM")),
-                   {over_block, given_block, deduce_block,
-                    ASTNode(Token(pos, name))});
+    ASTNode deduce_block("DEDUCE", {parse_expr()});
+    return ASTNode("AXIOM", {over_block, given_block,
+                             deduce_block, ASTNode(name)});
   } else if (t == "theorem") {
     std::string name = "NULL";
-    if (ts.cur().text != ":") {
-      name = ts.cur().text;
+    if (ts.cur() != ":") {
+      name = ts.cur();
       ts.next();
     }
     auto pos = ts.expect({":"});
-    ASTNode over_block(Token(pos, "OVER"));
-    if (ts.cur().text == "over") {
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "given" &&
-             ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
         over_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
-    ASTNode given_block(Token(pos, "GIVEN"));
-    if (ts.cur().text == "given") {
+    ASTNode given_block("GIVEN");
+    if (ts.cur() == "given") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "deduce") {
         given_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
     pos = ts.expect({"deduce"});
-    const ASTNode deduce_block(Token(pos, "DEDUCE"),
-                               {parse_expr()});
+    const ASTNode deduce_block("DEDUCE", {parse_expr()});
     pos = ts.expect({"by"});
-    const auto proof = parse_proof();
-    return ASTNode(Token(Token(tok, "THEOREM")),
+    const auto proof = parse_statement();
+    return ASTNode("THEOREM",
                    {over_block, given_block, deduce_block,
-                    proof, ASTNode(Token(pos, name))});
+                    proof, ASTNode(name)});
   } else if (t == "sandbox") {
     auto pos = ts.expect({":"});
-    ASTNode over_block(Token(pos, "OVER"));
-    if (ts.cur().text == "over") {
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "given" &&
-             ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
         over_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
-    ASTNode given_block(Token(pos, "GIVEN"));
-    if (ts.cur().text == "given") {
+    ASTNode given_block("GIVEN");
+    if (ts.cur() == "given") {
       ts.next();
-      while (!ts.done() && ts.cur().text != "deduce") {
+      while (!ts.done() && ts.cur() != "deduce") {
         given_block.children.push_back(parse_expr());
-        while (ts.cur().text == ",") {
+        while (ts.cur() == ",") {
           ts.next();
         }
       }
     }
     pos = ts.expect({"by"});
-    const auto proof = parse_proof();
-    return ASTNode(Token(Token(tok, "SANDBOX")),
-                   {over_block, given_block, proof});
+    const auto proof = parse_statement();
+    return ASTNode("SANDBOX", {over_block, given_block, proof});
   }
 
-  else {
-    throw std::runtime_error(
-        "At " + tok.file + ":" + std::to_string(tok.line) +
-        "." + std::to_string(tok.col) +
-        "- Unexpected statement start token '" + t + "'");
-  }
-}
+  // Proof stuff
 
-ASTNode Parser::parse() {
-  if (debug) {
-    std::cout << "Parsing from token stream:\n";
-    for (const auto &tok : ts.data) {
-      std::cout << tok.text << ' ';
+  else if (ts.cur() == "}") {
+    return ASTNode("END_PROOF");
+  }
+
+  else if (t == "forward" || t == "fw") {
+    const auto name = ts.cur_next();
+    ASTNode on("ON");
+    ASTNode as("NULL");
+    if (ts.cur() == "on") {
+      ts.next();
+      do {
+        while (!ts.done() && ts.cur() == ",") {
+          ts.next();
+        }
+        on.children.push_back(ts.cur_next());
+      } while (!ts.done() && ts.cur() == ",");
     }
-    std::cout << '\n';
-  }
-
-  const auto pos = ts.cur();
-  ASTNode out(Token(pos, "GLOBAL"));
-  while (!ts.done()) {
-    const ASTNode cur = parse_statement();
-    if (cur.text.text != "NULL") {
-      out.children.push_back(cur);
-      if (debug) {
-        std::cout << "Parsed: " << out.children.back()
-                  << "\n\n";
+    if (ts.cur() == "as") {
+      ts.expect({"as"});
+      as.text = ts.cur_next();
+    }
+    if (ts.cur() == "at") {
+      ts.expect({"at"});
+      as.children.push_back(ts.cur_next());
+      on.children.push_back(as.children.front());
+    }
+    return ASTNode("FORWARD", {name, on, as});
+  } else if (t == "sweep") {
+    const auto n = ts.cur_next();
+    return ASTNode("SWEEP", {n});
+  } else if (t == "rewrite" || t == "rw") {
+    const auto name = ts.cur_next();
+    ASTNode on("ON");
+    ASTNode as("NULL");
+    const auto choice = ts.expect({"on", "at"});
+    on.children.push_back(ts.cur_next());
+    if (choice == "on") {
+      if (ts.cur() == "as") {
+        ts.expect({"as"});
+        as.text = ts.cur_next();
+      }
+    } else {
+      as.children.push_back(on.children.front());
+    }
+    return ASTNode("REWRITE", {name, on, as});
+  } else if (t == "backward" || t == "bw") {
+    const auto name = ts.cur_next();
+    return ASTNode("BACKWARD", {name});
+  } else if (t == "wts") {
+    const auto goal = parse_expr();
+    ts.expect({"{"});
+    return ASTNode("WTS", {goal});
+  } else if (t == "theorem" || t == "lemma") {
+    std::string name = "NULL";
+    if (ts.cur() != ":") {
+      name = ts.cur();
+      ts.next();
+    }
+    auto pos = ts.expect({":"});
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
+      ts.next();
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
+        over_block.children.push_back(parse_expr());
+        while (ts.cur() == ",") {
+          ts.next();
+        }
       }
     }
+    ASTNode given_block("GIVEN");
+    if (ts.cur() == "given") {
+      ts.next();
+      while (!ts.done() && ts.cur() != "deduce") {
+        given_block.children.push_back(parse_expr());
+        while (ts.cur() == ",") {
+          ts.next();
+        }
+      }
+    }
+    pos = ts.expect({"deduce"});
+    const ASTNode deduce_block("DEDUCE", {parse_expr()});
+    pos = ts.expect({"by"});
+    ts.expect({"{"});
+    return ASTNode("THEOREM", {over_block, given_block,
+                               deduce_block, ASTNode(name)});
+  } else if (t == "have") {
+    const auto thm = parse_expr();
+    ts.expect({"as"});
+    const auto name = ts.cur_next();
+    return ASTNode("HAVE", {name, thm});
+  } else if (t == "use") {
+    // use ... as ... on ... as ...
+    ASTNode vk_pairs("_");
+    while (!ts.done() && ts.cur() != "on") {
+      if (ts.cur() == ",") {
+        ts.next();
+      }
+      const auto value = parse_expr();
+      ts.expect({"as"});
+      const auto key = parse_expr();
+    }
+    ts.expect({"on"});
+    const auto rule_name = ts.cur_next();
+    ASTNode as("NULL");
+    if (ts.cur() == "as") {
+      ts.expect({"as"});
+      as.text = ts.cur_next();
+    }
+    return ASTNode("USE", {vk_pairs, rule_name, as});
   }
-  return out;
+
+  else if (t == "ls") {
+    return ASTNode("LS");
+  }
+
+  else if (t == "sorry") {
+    return ASTNode("SORRY");
+  }
+
+  else if (t == "hint") {
+    return ASTNode("HINT");
+  }
+
+  else if (t == ";") {
+    return ASTNode("NULL");
+  }
+
+  return ASTNode(t);
+}
+
+Location Parser::loc() const noexcept {
+  return ts.loc();
 }
 
 ASTNode Parser::parse_expr() {
@@ -424,16 +534,16 @@ ASTNode Parser::parse_expr() {
   std::list<ASTNode> items;
   try {
     while (!ts.done() &&
-           !expression_terminators.contains(ts.cur().text)) {
-      if (ts.cur().text == ")") {
+           !expression_terminators.contains(ts.cur())) {
+      if (ts.cur() == ")") {
         break;
       }
 
       const auto cur = ts.cur_next();
 
-      if (cur.text == "(") {
+      if (cur == "(") {
         std::list<ASTNode> l;
-        while (!ts.done() && ts.cur().text != ")") {
+        while (!ts.done() && ts.cur() != ")") {
           l.push_back(parse_expr());
         }
         ts.expect({")"});
@@ -510,154 +620,9 @@ ASTNode Parser::parse_expr_from_list(
   }
 
   if (items.size() != 1) {
-    ASTNode out(Token(pos, "_"));
+    ASTNode out("_");
     out.children.assign(items.begin(), items.end());
     return out;
   }
   return items.front();
-}
-
-ASTNode Parser::parse_proof() {
-  const auto pos_tok = ts.cur();
-  ASTNode pf(Token(pos_tok, "PROOF"));
-  ts.expect({"{"});
-  while (!ts.done() && ts.cur().text != "}") {
-    const auto tok = ts.cur_next();
-    const auto t = tok.text;
-    if (t == "forward" || t == "fw") {
-      const auto name = ts.cur_next();
-      ASTNode on(Token(name, "ON"));
-      ASTNode as(Token(name, "NULL"));
-      if (ts.cur().text == "on") {
-        ts.next();
-        do {
-          while (!ts.done() && ts.cur().text == ",") {
-            ts.next();
-          }
-          on.children.push_back(ts.cur_next());
-        } while (!ts.done() && ts.cur().text == ",");
-      }
-      if (ts.cur().text == "as") {
-        ts.expect({"as"});
-        as.text = ts.cur_next();
-      }
-      if (ts.cur().text == "at") {
-        ts.expect({"at"});
-        as.children.push_back(ts.cur_next());
-        on.children.push_back(as.children.front());
-      }
-      pf.children.push_back(
-          ASTNode(Token(tok, "FORWARD"), {name, on, as}));
-    } else if (t == "sweep") {
-      const auto n = ts.cur_next();
-      pf.children.push_back(ASTNode(Token(tok, "SWEEP"), {n}));
-    } else if (t == "rewrite" || t == "rw") {
-      const auto name = ts.cur_next();
-      ASTNode on(Token(name, "ON"));
-      ASTNode as(Token(name, "NULL"));
-      const auto choice = ts.expect({"on", "at"});
-      on.children.push_back(ts.cur_next());
-      if (choice.text == "on") {
-        if (ts.cur().text == "as") {
-          ts.expect({"as"});
-          as.text = ts.cur_next();
-        }
-      } else {
-        as.children.push_back(on.children.front());
-      }
-      pf.children.push_back(
-          ASTNode(Token(tok, "REWRITE"), {name, on, as}));
-    } else if (t == "backward" || t == "bw") {
-      const auto name = ts.cur_next();
-      pf.children.push_back(
-          ASTNode(Token(tok, "BACKWARD"), {name}));
-    } else if (t == "wts") {
-      const auto goal = parse_expr();
-      const auto proof = parse_proof();
-      pf.children.push_back(
-          ASTNode(Token(tok, "WTS"), {goal, proof}));
-    } else if (t == "theorem" || t == "lemma") {
-      std::string name = "NULL";
-      if (ts.cur().text != ":") {
-        name = ts.cur().text;
-        ts.next();
-      }
-      auto pos = ts.expect({":"});
-      ASTNode over_block(Token(pos, "OVER"));
-      if (ts.cur().text == "over") {
-        ts.next();
-        while (!ts.done() && ts.cur().text != "given" &&
-               ts.cur().text != "deduce") {
-          over_block.children.push_back(parse_expr());
-          while (ts.cur().text == ",") {
-            ts.next();
-          }
-        }
-      }
-      ASTNode given_block(Token(pos, "GIVEN"));
-      if (ts.cur().text == "given") {
-        ts.next();
-        while (!ts.done() && ts.cur().text != "deduce") {
-          given_block.children.push_back(parse_expr());
-          while (ts.cur().text == ",") {
-            ts.next();
-          }
-        }
-      }
-      pos = ts.expect({"deduce"});
-      const ASTNode deduce_block(Token(pos, "DEDUCE"),
-                                 {parse_expr()});
-      pos = ts.expect({"by"});
-      const auto proof = parse_proof();
-      pf.children.push_back(
-          ASTNode(Token(Token(tok, "THEOREM")),
-                  {over_block, given_block, deduce_block, proof,
-                   ASTNode(Token(pos, name))}));
-    } else if (t == "have") {
-      const auto thm = parse_expr();
-      ts.expect({"as"});
-      const auto name = ts.cur_next();
-      pf.children.push_back(
-          ASTNode(Token(tok, "HAVE"), {name, thm}));
-    } else if (t == "use") {
-      // use ... as ... on ... as ...
-      ASTNode vk_pairs(Token(tok, "_"));
-      while (!ts.done() && ts.cur().text != "on") {
-        if (ts.cur().text == ",") {
-          ts.next();
-        }
-        const auto value = parse_expr();
-        ts.expect({"as"});
-        const auto key = parse_expr();
-      }
-      ts.expect({"on"});
-      const auto rule_name = ts.cur_next();
-      ASTNode as(Token(rule_name, "NULL"));
-      if (ts.cur().text == "as") {
-        ts.expect({"as"});
-        as.text = ts.cur_next();
-      }
-      pf.children.push_back(ASTNode(Token(tok, "USE"),
-                                    {vk_pairs, rule_name, as}));
-    }
-
-    else if (t == "ls") {
-      pf.children.push_back(ASTNode(Token(tok, "LS")));
-    }
-
-    else if (t == "sorry") {
-      pf.children.push_back(ASTNode(Token(tok, "SORRY")));
-    }
-
-    else if (t == "hint") {
-      pf.children.push_back(ASTNode(Token(tok, "HINT")));
-    }
-
-    else if (t != ";") {
-      throw std::runtime_error(
-          "Invalid proof statement start token '" + t + "'");
-    }
-  }
-  ts.expect({"}"});
-  return pf;
 }

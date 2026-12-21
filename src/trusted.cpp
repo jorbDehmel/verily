@@ -7,37 +7,13 @@ Subs freshen(const std::set<ASTNode> &_to_freshen,
     auto tmp = v;
     while (_against.contains(tmp) ||
            _to_freshen.contains(tmp)) {
-      tmp = ASTNode(Token(tmp.text, "prime"), {tmp});
+      tmp = ASTNode("prime", {tmp});
     }
     if (tmp != v) {
       out.push_back({v, tmp});
     }
   }
   return out;
-}
-
-bool Token::operator==(const Token &_other) const noexcept {
-  return text == _other.text;
-}
-
-std::strong_ordering
-Token::operator<=>(const Token &_other) const noexcept {
-  return text <=> _other.text;
-}
-
-ASTNode::ASTNode(const Token &_text,
-                 const std::vector<ASTNode> &_children)
-    : text(_text), children(_children) {
-  if (text.file == "N/A") {
-    for (const auto &child : children) {
-      if (child.text.file != "N/A") {
-        text.file = child.text.file;
-        text.line = child.text.line;
-        text.col = child.text.col;
-        break;
-      }
-    }
-  }
 }
 
 std::strong_ordering
@@ -181,7 +157,7 @@ bool ASTNode::is_of_form(const ASTNode &_form,
     _free_variables.erase(_form);
     return true;
   }
-  if (text.text != _form.text.text ||
+  if (text != _form.text ||
       children.size() != _form.children.size()) {
     return false;
   }

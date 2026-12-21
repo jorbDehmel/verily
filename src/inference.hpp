@@ -9,6 +9,9 @@ class InferenceMaker {
 public:
   /// Keeps all the info
   struct Frame {
+    /// The name to use for theorems when closing the frame
+    Token name;
+
     /// Generics
     std::set<ASTNode> generics;
 
@@ -69,15 +72,12 @@ public:
            const std::string &_prefix) const noexcept;
 
   /// Push a frame
-  void push(const std::set<ASTNode> &_generics = {}) noexcept;
+  void push(const Token &_name,
+            const std::set<ASTNode> &_generics) noexcept;
 
   /// Pop the most recent frame (if there is one), adding its
   /// discoveries as rules WRT the current assumptions, FVs
   void pop();
-
-  /// Pop the most recent frame WITHOUT adding any of its
-  /// discoveries as rules
-  void abort_frame();
 
   /// Add a goal
   void open_goal(const ASTNode &_goal);

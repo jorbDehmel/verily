@@ -17,45 +17,15 @@
 static_assert(__cplusplus >= 2020'00ULL,
               "C++ 2020 or later required");
 
-/// A token with metadata about its type and location
-struct Token {
-  /// Construct a token
-  Token(const std::string &_t, const std::string &_f,
-        const size_t &_l, const size_t &_c)
-      : text(_t), file(_f), line(_l), col(_c) {
-  }
-
-  /// Construct a token
-  Token(const Token &_tok, const std::string &_t)
-      : text(_t), file(_tok.file), line(_tok.line),
-        col(_tok.col) {
-  }
-
-  /// For comparison
-  bool operator==(const Token &_other) const noexcept;
-
-  /// For STL
-  std::strong_ordering
-  operator<=>(const Token &_other) const noexcept;
-
-  /// The text at this file location
-  std::string text = "";
-
-  /// The file this token came from
-  std::string file = "N/A";
-
-  /// The line within the file
-  size_t line = 0;
-
-  /// The column within the line within the file
-  size_t col = 0;
-};
+using Token = std::string;
 
 /// A single node in an Abstract Syntax Tree (AST)
 struct ASTNode {
   /// Construct with some text and children
-  ASTNode(const Token &_text = Token("", "NULL", 0, 0),
-          const std::vector<ASTNode> &_children = {});
+  ASTNode(const Token &_text = "",
+          const std::vector<ASTNode> &_children = {})
+      : text(_text), children(_children) {
+  }
 
   /// For STL
   std::strong_ordering

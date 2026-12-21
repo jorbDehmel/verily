@@ -122,6 +122,9 @@ time simplifying the trusted core, but it is currently about
 This simplicity is one of the things that drew me to this
 project.
 
+I call this an Inference Rewrite Rule (IRR), because it is a
+combination of Inference Rules and Rewrite Rules.
+
 ## Syntax
 
 Many comment styles are supported.
@@ -396,7 +399,6 @@ For an example see `./std`.
 ## Vetoed Suggestions:
 
 - Alternative functional theorem / axiom syntax
-- Unified proof and "glue" syntax
 - `suppose` proof statements for adding axioms on the fly
 - Custom tactics
 
