@@ -4,6 +4,7 @@
 
 #include "trusted.hpp"
 #include <filesystem>
+#include <stdexcept>
 
 /// Metadata about where a token came from
 struct Location {
@@ -21,7 +22,7 @@ struct Location {
   operator<=>(const Location &_other) const noexcept;
 
   /// The file this token came from
-  std::string file = "N/A";
+  std::filesystem::path file = "N/A";
 
   /// The line within the file
   size_t line = 0;
@@ -42,14 +43,13 @@ public:
   /// The current index into data
   uintmax_t pos;
 
-  /// Implicit constructor
-  TokenStream() : data({}), pos(0) {
-  }
-
   /// Initialize to the beginning of the token list
-  TokenStream(const std::vector<Token> &_tokens,
-              const std::vector<Location> &_locs)
+  TokenStream(const std::vector<Token> &_tokens = {},
+              const std::vector<Location> &_locs = {})
       : data(_tokens), locs(_locs), pos(0) {
+    if (_tokens.size() != _locs.size()) {
+      throw std::runtime_error("Incorrect number of locations");
+    }
   }
 
   /// True iff we have advanced passed the end of the stream
@@ -59,7 +59,7 @@ public:
   Token cur() const noexcept;
 
   /// Get the current location
-  Location loc() const noexcept;
+  Location loc() const;
 
   /// Append some text to parse after everything else
   void append(const TokenStream &_other) noexcept;

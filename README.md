@@ -118,9 +118,10 @@ There are also the obvious isomorphisms to Curry-Howard systems.
 Markdown has very limited latex support, or else I would write
 this in Gentzen inference-rule notation. I haven't spent much
 time simplifying the trusted core, but it is currently about
-300 lines of C++ header and 450 lines of C++ implementation:
+225 lines of C++ header and 350 lines of C++ implementation:
 This simplicity is one of the things that drew me to this
-project.
+project. As of now, verily uses the C++ STL, but I would like to
+change that in the future.
 
 I call this an Inference Rewrite Rule (IRR), because it is a
 combination of Inference Rules and Rewrite Rules.

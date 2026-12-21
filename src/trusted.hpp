@@ -131,11 +131,6 @@ struct InferenceRule {
   partial_apply(const size_t &_position, const ASTNode &_value,
                 Subs &_subs) const noexcept;
 
-  /// Repeated partial_apply
-  std::optional<InferenceRule> partial_apply(
-      const std::list<std::pair<size_t, ASTNode>> &_args,
-      Subs &_subs) const noexcept;
-
 protected:
   /// Same as partial_apply, but without freshening first
   std::optional<InferenceRule>

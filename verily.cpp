@@ -140,7 +140,7 @@ int main(int argc, char *argv[]) {
         start = std::chrono::high_resolution_clock::now();
       }
       for (const auto &f : fps) {
-        verily.do_file(f);
+        verily.do_file(f, std::filesystem::current_path());
       }
       if (time) {
         stop = std::chrono::high_resolution_clock::now();
@@ -202,7 +202,13 @@ int main(int argc, char *argv[]) {
       }
     }
   } catch (std::runtime_error &_e) {
-    std::cerr << "ERROR:\n" << _e.what() << '\n';
+    if (verily.parser.ts.locs.empty()) {
+      std::cerr << "Error:\n";
+    } else {
+      std::cerr << "ERROR near " << locstr(verily.parser.loc())
+                << ":\n";
+    }
+    std::cerr << _e.what() << '\n';
     return 7;
   }
 

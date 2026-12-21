@@ -50,19 +50,14 @@ std::optional<InferenceRule>
 InferenceRule::partial_apply(const size_t &_position,
                              const ASTNode &_value,
                              Subs &_subs) const noexcept {
-  // Freshen this rule
   const Subs freshening_subs = freshen(free_variables, _value);
   const InferenceRule fresh_rule = replace(freshening_subs);
-
-  // Actual application
   Subs freshened_subs;
   const auto res = fresh_rule.partial_apply_no_freshening(
       _position, _value, freshened_subs);
   if (!res.has_value()) {
     return {};
   }
-
-  // Fix substitutions
   Subs unfreshening;
   for (const auto &p : freshening_subs) {
     unfreshening.push_back({p.second, p.first});
@@ -75,33 +70,7 @@ InferenceRule::partial_apply(const size_t &_position,
       _subs.push_back({old_fv, unfreshened});
     }
   }
-
   return res;
-}
-
-std::optional<InferenceRule> InferenceRule::partial_apply(
-    const std::list<std::pair<size_t, ASTNode>> &_args,
-    Subs &_subs) const noexcept {
-  std::list<size_t> removed_positions;
-  InferenceRule out = *this;
-  for (const auto &p : _args) {
-    size_t pos = p.first;
-    for (const auto &removed_pos : removed_positions) {
-      if (pos == removed_pos) {
-        return {};
-      } else if (pos > removed_pos) {
-        --pos;
-      }
-    }
-    removed_positions.push_back(p.first);
-    const auto res = out.partial_apply(pos, p.second, _subs);
-    if (res.has_value()) {
-      out = res.value();
-    } else {
-      return {};
-    }
-  }
-  return out;
 }
 
 bool ASTNode::contains(const ASTNode &_what) const noexcept {
@@ -233,7 +202,6 @@ ASTNode ASTNode::set(const std::list<size_t> &_pos,
   if (arg_index >= children.size()) {
     throw std::runtime_error("Invalid position");
   }
-
   ASTNode out = *this;
   for (size_t i = 0; i < children.size(); ++i) {
     if (i == arg_index) {
@@ -247,17 +215,12 @@ ASTNode ASTNode::set(const std::list<size_t> &_pos,
 
 std::set<ASTNode>
 InferenceRule::rewrite(const ASTNode &_upon) const {
-  if (requirements.empty()) {
+  if (requirements.size() != 1) {
     throw std::runtime_error(
-        "Cannot use nullary rule in rewrite!");
-  } else if (requirements.size() > 1) {
-    throw std::runtime_error(
-        "Cannot use rule with > 1 antecedents in rewrite!");
+        "Cannot use rule with != 1 antecedents in rewrite!");
   }
-
   const auto freshening = freshen(free_variables, _upon);
   const auto fresh = replace(freshening);
-
   const auto res = fresh.get_rewrite_locations(_upon, {});
   std::set<ASTNode> out;
   for (const auto &pos : res) {
@@ -266,11 +229,9 @@ InferenceRule::rewrite(const ASTNode &_upon) const {
       throw std::runtime_error(
           "Internal error: Invalid rewrite position!");
     }
-
     Subs subs;
     const auto application_res =
         fresh.partial_apply(0, input.value(), subs);
-
     if (!application_res.has_value()) {
       throw std::runtime_error(
           "Internal error: Rewrite pos is not a match!");
@@ -281,11 +242,9 @@ InferenceRule::rewrite(const ASTNode &_upon) const {
           "Rewrite must eliminate requirement and all free "
           "variables");
     }
-
     out.insert(_upon.replace(subs).set(
         pos, application_res.value().consequence));
   }
-
   return out;
 }
 
@@ -299,7 +258,6 @@ InferenceRule::get_rewrite_locations(
   if (application_res.has_value()) {
     out.push_back(_cur_pos);
   }
-
   for (size_t i = 0; i < _t.children.size(); ++i) {
     auto new_pos = _cur_pos;
     new_pos.push_back(i);
@@ -308,7 +266,6 @@ InferenceRule::get_rewrite_locations(
       out.push_back(l);
     }
   }
-
   return out;
 }
 
@@ -391,9 +348,8 @@ void check_proof(const InferenceRule &_thm,
     check_proof(
         InferenceRule(v.r.free_variables, {}, v.r.consequence),
         v.pf, assumptions);
-  } else {
-    throw std::runtime_error(
-        "Internal error: Unexpected proof type during theorem "
-        "construction");
   }
+  throw std::runtime_error(
+      "Internal error: Unexpected proof type during theorem "
+      "construction");
 }

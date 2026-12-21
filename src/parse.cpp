@@ -31,10 +31,10 @@ Token TokenStream::cur() const noexcept {
   return data.at(pos);
 }
 
-Location TokenStream::loc() const noexcept {
+Location TokenStream::loc() const {
   if (locs.empty()) {
-    std::cerr << "No location data: How?\n";
-    assert(false);
+    throw std::runtime_error(
+        "Internal error: No location data\n");
   }
   if (pos >= data.size()) {
     return locs.back();
@@ -239,30 +239,40 @@ ASTNode Parser::parse_statement() {
   if (debug) {
     std::cout << "parse_statement at " << t << '\n';
   }
-  if (t == ";") {
+
+  if (t == "}") {
+    return ASTNode("END_PROOF");
+  }
+
+  else if (t == ";") {
     return ASTNode("NULL");
-  } else if (t == "ls") {
+  }
+
+  else if (t == "ls") {
     return ASTNode("LS");
-  } else if (t == "quit") {
+  }
+
+  else if (t == "quit") {
     return ASTNode("QUIT");
-  } else if (t == "help") {
+  }
+
+  else if (t == "help") {
     return ASTNode("HELP");
-  } else if (t == "{") {
-    ASTNode out("SCOPE");
-    while (!ts.done() && ts.cur() != "}") {
-      out.children.push_back(parse_statement());
-    }
-    ts.next();
-    return out;
-  } else if (t == "include" || t == "import") {
+  }
+
+  else if (t == "include" || t == "import") {
     const auto written = ts.cur_next();
     return ASTNode(Token("INCLUDE"),
                    {written.substr(1, written.size() - 2)});
-  } else if (t == "setting" || t == "option" || t == "meta") {
+  }
+
+  else if (t == "setting" || t == "option" || t == "meta") {
     const auto written = ts.cur_next();
     return ASTNode("META",
                    {written.substr(1, written.size() - 2)});
-  } else if (t == "notation") {
+  }
+
+  else if (t == "notation") {
     std::string name = "NULL";
     if (ts.cur() != ":") {
       name = ts.cur();
@@ -294,7 +304,9 @@ ASTNode Parser::parse_statement() {
         ASTNode("NOTATION", {name, over_block, given_block,
                              deduce_block, before});
     return out;
-  } else if (t == "axiom") {
+  }
+
+  else if (t == "axiom") {
     std::string name = "NULL";
     if (ts.cur() != ":") {
       name = ts.cur();
@@ -326,73 +338,35 @@ ASTNode Parser::parse_statement() {
     ASTNode deduce_block("DEDUCE", {parse_expr()});
     return ASTNode("AXIOM", {over_block, given_block,
                              deduce_block, ASTNode(name)});
-  } else if (t == "theorem") {
-    std::string name = "NULL";
-    if (ts.cur() != ":") {
-      name = ts.cur();
-      ts.next();
-    }
-    auto pos = ts.expect({":"});
-    ASTNode over_block("OVER");
-    if (ts.cur() == "over") {
-      ts.next();
-      while (!ts.done() && ts.cur() != "given" &&
-             ts.cur() != "deduce") {
-        over_block.children.push_back(parse_expr());
-        while (ts.cur() == ",") {
-          ts.next();
-        }
-      }
-    }
-    ASTNode given_block("GIVEN");
-    if (ts.cur() == "given") {
-      ts.next();
-      while (!ts.done() && ts.cur() != "deduce") {
-        given_block.children.push_back(parse_expr());
-        while (ts.cur() == ",") {
-          ts.next();
-        }
-      }
-    }
-    pos = ts.expect({"deduce"});
-    const ASTNode deduce_block("DEDUCE", {parse_expr()});
-    pos = ts.expect({"by"});
-    const auto proof = parse_statement();
-    return ASTNode("THEOREM",
-                   {over_block, given_block, deduce_block,
-                    proof, ASTNode(name)});
-  } else if (t == "sandbox") {
-    auto pos = ts.expect({":"});
-    ASTNode over_block("OVER");
-    if (ts.cur() == "over") {
-      ts.next();
-      while (!ts.done() && ts.cur() != "given" &&
-             ts.cur() != "deduce") {
-        over_block.children.push_back(parse_expr());
-        while (ts.cur() == ",") {
-          ts.next();
-        }
-      }
-    }
-    ASTNode given_block("GIVEN");
-    if (ts.cur() == "given") {
-      ts.next();
-      while (!ts.done() && ts.cur() != "deduce") {
-        given_block.children.push_back(parse_expr());
-        while (ts.cur() == ",") {
-          ts.next();
-        }
-      }
-    }
-    pos = ts.expect({"by"});
-    const auto proof = parse_statement();
-    return ASTNode("SANDBOX", {over_block, given_block, proof});
   }
 
-  // Proof stuff
-
-  else if (ts.cur() == "}") {
-    return ASTNode("END_PROOF");
+  else if (t == "sandbox") {
+    auto pos = ts.expect({":"});
+    ASTNode over_block("OVER");
+    if (ts.cur() == "over") {
+      ts.next();
+      while (!ts.done() && ts.cur() != "given" &&
+             ts.cur() != "deduce") {
+        over_block.children.push_back(parse_expr());
+        while (ts.cur() == ",") {
+          ts.next();
+        }
+      }
+    }
+    ASTNode given_block("GIVEN");
+    if (ts.cur() == "given") {
+      ts.next();
+      while (!ts.done() && ts.cur() != "deduce") {
+        given_block.children.push_back(parse_expr());
+        while (ts.cur() == ",") {
+          ts.next();
+        }
+      }
+    }
+    ts.expect({"by"});
+    ts.expect({"{"});
+    const auto proof = parse_statement();
+    return ASTNode("SANDBOX", {over_block, given_block, proof});
   }
 
   else if (t == "forward" || t == "fw") {
@@ -418,10 +392,14 @@ ASTNode Parser::parse_statement() {
       on.children.push_back(as.children.front());
     }
     return ASTNode("FORWARD", {name, on, as});
-  } else if (t == "sweep") {
+  }
+
+  else if (t == "sweep") {
     const auto n = ts.cur_next();
     return ASTNode("SWEEP", {n});
-  } else if (t == "rewrite" || t == "rw") {
+  }
+
+  else if (t == "rewrite" || t == "rw") {
     const auto name = ts.cur_next();
     ASTNode on("ON");
     ASTNode as("NULL");
@@ -436,14 +414,20 @@ ASTNode Parser::parse_statement() {
       as.children.push_back(on.children.front());
     }
     return ASTNode("REWRITE", {name, on, as});
-  } else if (t == "backward" || t == "bw") {
+  }
+
+  else if (t == "backward" || t == "bw") {
     const auto name = ts.cur_next();
     return ASTNode("BACKWARD", {name});
-  } else if (t == "wts") {
+  }
+
+  else if (t == "wts") {
     const auto goal = parse_expr();
     ts.expect({"{"});
     return ASTNode("WTS", {goal});
-  } else if (t == "theorem" || t == "lemma") {
+  }
+
+  else if (t == "theorem" || t == "lemma") {
     std::string name = "NULL";
     if (ts.cur() != ":") {
       name = ts.cur();
@@ -477,13 +461,16 @@ ASTNode Parser::parse_statement() {
     ts.expect({"{"});
     return ASTNode("THEOREM", {over_block, given_block,
                                deduce_block, ASTNode(name)});
-  } else if (t == "have") {
+  }
+
+  else if (t == "have") {
     const auto thm = parse_expr();
     ts.expect({"as"});
     const auto name = ts.cur_next();
     return ASTNode("HAVE", {name, thm});
-  } else if (t == "use") {
-    // use ... as ... on ... as ...
+  }
+
+  else if (t == "use") {
     ASTNode vk_pairs("_");
     while (!ts.done() && ts.cur() != "on") {
       if (ts.cur() == ",") {
@@ -503,20 +490,12 @@ ASTNode Parser::parse_statement() {
     return ASTNode("USE", {vk_pairs, rule_name, as});
   }
 
-  else if (t == "ls") {
-    return ASTNode("LS");
-  }
-
   else if (t == "sorry") {
     return ASTNode("SORRY");
   }
 
   else if (t == "hint") {
     return ASTNode("HINT");
-  }
-
-  else if (t == ";") {
-    return ASTNode("NULL");
   }
 
   return ASTNode(t);

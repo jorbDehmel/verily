@@ -8,6 +8,9 @@
 #include <functional>
 #include <iostream>
 
+/// Location as a string
+std::string locstr(const Location &_t);
+
 /// Processes ASTNode commands and provides other creature
 /// comforts.
 class Verily {
@@ -33,7 +36,8 @@ public:
                     const std::filesystem::path &_cur_path);
 
   /// Do a file, executing each statement sequentially
-  void do_file(const std::filesystem::path &_fp);
+  void do_file(const std::filesystem::path &_fp,
+               const std::filesystem::path &_cur_path);
 
   /// List all rules and theorems
   void ls() const noexcept;

@@ -58,7 +58,7 @@ by {
   have f == g as f_eq_g
   fw eq_trans on e_eq_f, f_eq_g as e_eq_g
 
-  lemma:
+  lemma l1:
     given d == e
     deduce d == g
   by {
@@ -67,7 +67,7 @@ by {
     fw eq_trans on d_eq_f, f_eq_g
   }
 
-  lemma:
+  lemma l2:
     given d == f
     deduce d == g
   by {

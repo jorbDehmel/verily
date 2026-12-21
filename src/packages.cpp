@@ -153,8 +153,11 @@ PackageManager::find(const std::filesystem::path &_path,
                      const std::filesystem::path &_cur_path) {
   if (!find_cache.contains({_path, _cur_path})) {
     // Local match
-    if (std::filesystem::exists(_cur_path.parent_path() /
-                                _path)) {
+    if (std::filesystem::exists(_cur_path / _path)) {
+      find_cache[{_path, _cur_path}] =
+          std::filesystem::canonical(_cur_path / _path);
+    } else if (std::filesystem::exists(_cur_path.parent_path() /
+                                       _path)) {
       find_cache[{_path, _cur_path}] =
           std::filesystem::canonical(_cur_path.parent_path() /
                                      _path);

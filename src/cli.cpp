@@ -12,8 +12,8 @@
 #include <vector>
 
 std::string locstr(const Location &_t) {
-  return _t.file + ":" + std::to_string(_t.line) + "." +
-         std::to_string(_t.col);
+  return _t.file.string() + ":" + std::to_string(_t.line) +
+         "." + std::to_string(_t.col);
 }
 
 void Verily::process_statement(
@@ -75,6 +75,7 @@ void Verily::process_statement(
       im.add_assumption(im.fresh_with_prefix("h"),
                         InferenceRule({}, {}, assumption));
     }
+    goal = deduce.children.at(0);
     im.open_goal(deduce);
 
     if (debug) {
@@ -108,10 +109,11 @@ void Verily::process_statement(
     }
     im.pop();
   } else if (_stmt.text == "LS") {
-    ls();
+    std::cout << "ls at " << locstr(parser.loc()) << "\n";
+    im.ls(std::cout);
   } else if (_stmt.text == "INCLUDE") {
     const auto written = _stmt.children.front().text;
-    do_file(written);
+    do_file(written, parser.loc().file);
   } else if (_stmt.text == "META") {
     meta_handler(*this, _stmt);
   } else if (_stmt.text == "NOTATION") {
@@ -197,12 +199,13 @@ void Verily::process_statement(
     }
     goal = im.get_current_goals().front();
   } else if (_stmt.text == "WTS") {
-    const auto goal = _stmt.children.at(0);
+    goal = _stmt.children.at(0);
     if (debug) {
       std::cout << "setting goal from " << goal << " to "
                 << goal << '\n';
     }
     im.push(im.fresh_with_prefix("wts"), {});
+    im.open_goal(goal);
   } else if (_stmt.text == "THEOREM") {
     const auto over = _stmt.children.at(0);
     const auto given = _stmt.children.at(1);
@@ -332,26 +335,21 @@ void Verily::process_statement(
     std::cerr << "WARNING: Using 'sorry' to close goal " << goal
               << "!\n";
     im.add_axiom(_stmt.text, InferenceRule({}, {}, goal));
-  }
-
-  else if (_stmt.text == "LS" || debug) {
-    std::cout << "ls at " << locstr(parser.loc()) << "\n";
-    im.ls(std::cout);
-  }
-
-  else {
+  } else {
     std::cerr << "WARNING: Skipping unknown statement " << _stmt
               << "\n";
   }
 }
 
-void Verily::do_file(const std::filesystem::path &_fp) {
+void Verily::do_file(const std::filesystem::path &_fp,
+                     const std::filesystem::path &_cur_path) {
   std::filesystem::path actual_fp;
   try {
-    actual_fp = package_manager.find(_fp, parser.ts.cur());
-  } catch (std::runtime_error &) {
+    actual_fp = package_manager.find(_fp, _cur_path);
+  } catch (std::runtime_error &_e) {
     throw std::runtime_error("Failed to find file '" +
-                             _fp.string() + "'");
+                             _fp.string() +
+                             "' (error: " + _e.what() + ")");
   }
 
   if (debug) {
@@ -401,7 +399,7 @@ void Verily::ls() const noexcept {
   size_t n_axioms = 0;
   std::cout << "\nAll " << theorems.size() << " theorems:\n";
   for (const auto &p : theorems) {
-    if (std::holds_alternative<Assumption>(*p.second.pf)) {
+    if (std::holds_alternative<Axiom>(*p.second.pf)) {
       ++n_axioms;
     }
 
