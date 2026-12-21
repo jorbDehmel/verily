@@ -1,0 +1,22 @@
+# For testing "sorry"
+
+theorem no_generics_or_assumptions:
+  deduce foo_1
+by {
+  sorry
+}
+
+theorem assumptions_no_generics:
+  given A
+  deduce foo_2
+by {
+  sorry
+}
+
+theorem generics_no_assumptions:
+  over A
+  deduce foo_3
+by {
+  sorry
+}
+

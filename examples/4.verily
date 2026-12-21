@@ -39,12 +39,6 @@ axiom or_deduction:
   deduce A implies C
 ;
 
-# if d == e {
-#   since e == f, have d == f
-#   since f == g, have d == g
-# } else if d == f {
-#   since f == g, have d == g
-# }
 theorem:
   over d, e, f, g
   given
@@ -76,7 +70,10 @@ by {
   }
   ls
 
-  rw l1 on d_eq_e_or_f as d_eq_e_or_f
-  rw l2 on d_eq_e_or_f as d_eq_e_or_f
-  fw or_elim on d_eq_e_or_f
+  rw l1 on d_eq_e_or_f as d_eq_e_or_f_1
+  rw l2 on d_eq_e_or_f_1 as d_eq_e_or_f_2
+
+  ls
+
+  fw or_elim on d_eq_e_or_f_2
 }

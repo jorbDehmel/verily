@@ -76,7 +76,7 @@ void Verily::process_statement(
                         InferenceRule({}, {}, assumption));
     }
     goal = deduce.children.at(0);
-    im.open_goal(deduce);
+    im.open_goal(goal);
 
     if (debug) {
       std::cout << "im state when going into theorem:\n";
@@ -111,6 +111,7 @@ void Verily::process_statement(
   } else if (_stmt.text == "LS") {
     std::cout << "ls at " << locstr(parser.loc()) << "\n";
     im.ls(std::cout);
+    std::cout << "Current goal: " << goal << '\n';
   } else if (_stmt.text == "INCLUDE") {
     const auto written = _stmt.children.front().text;
     do_file(written, parser.loc().file);
@@ -333,7 +334,7 @@ void Verily::process_statement(
     std::cout << '\n';
   } else if (_stmt.text == "SORRY") {
     std::cerr << "WARNING: Using 'sorry' to close goal " << goal
-              << "!\n";
+              << "\n";
     im.add_axiom(_stmt.text, InferenceRule({}, {}, goal));
   } else {
     std::cerr << "WARNING: Skipping unknown statement " << _stmt

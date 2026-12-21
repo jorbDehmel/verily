@@ -202,7 +202,8 @@ ASTNode ASTNode::set(const std::list<size_t> &_pos,
   if (arg_index >= children.size()) {
     throw std::runtime_error("Invalid position");
   }
-  ASTNode out = *this;
+  ASTNode out;
+  out.text = text;
   for (size_t i = 0; i < children.size(); ++i) {
     if (i == arg_index) {
       out.children.push_back(children.at(i).set(next, _value));
@@ -283,17 +284,18 @@ void check_proof(const InferenceRule &_thm,
     if (!arg.requirements.empty() ||
         !arg.free_variables.empty()) {
       throw std::runtime_error(
-          "Malformed argument in application");
+          "Proof checking failure: Malformed argument in "
+          "application");
     }
     const auto res = v.r.thm.partial_apply(
         v.arg_index, arg.consequence, subs);
     if (!res.has_value()) {
       throw std::runtime_error(
-          "Proof construction failure: Failed application");
+          "Proof checking failure: Failed application");
     }
     if (res.value() != thm) {
       throw std::runtime_error(
-          "Proof construction failure: Application result is "
+          "Proof checking failure: Application result is "
           "incorrect");
     }
   } else if (std::holds_alternative<InstantiationStep>(pf)) {
@@ -301,12 +303,12 @@ void check_proof(const InferenceRule &_thm,
     check_proof(v.r.thm, v.r.pf, _assumptions);
     if (!v.r.thm.free_variables.contains(v.fv)) {
       throw std::runtime_error(
-          "Proof construction failure: Invalid instantiation");
+          "Proof checking failure: Invalid instantiation");
     }
     const auto res = v.r.thm.replace(v.fv, v.replacement);
     if (res != thm) {
       throw std::runtime_error(
-          "Proof construction failure: Invalid instantiation");
+          "Proof checking failure: Invalid instantiation");
     }
   } else if (std::holds_alternative<RewriteStep>(pf)) {
     const auto v = std::get<RewriteStep>(pf);
@@ -316,40 +318,40 @@ void check_proof(const InferenceRule &_thm,
     if (!arg.requirements.empty() ||
         !arg.free_variables.empty()) {
       throw std::runtime_error(
-          "Malformed argument in application");
+          "Proof checking failure: Malformed argument in "
+          "application");
     }
     const auto res = v.r.thm.rewrite(arg.consequence);
     if (!res.contains(thm.consequence)) {
       throw std::runtime_error(
-          "Proof check failure: Invalid rewrite");
+          "Proof checking failure: Invalid rewrite");
     }
   } else if (std::holds_alternative<Axiom>(pf)) {
     const auto v = std::get<Axiom>(pf);
     if (v.value != thm) {
       throw std::runtime_error(
-          "Proof construction failure: Axiom mismatch");
+          "Proof checking failure: Axiom mismatch");
     }
   } else if (std::holds_alternative<Assumption>(pf)) {
     const auto v = std::get<Assumption>(pf);
     if (v.value != thm) {
       throw std::runtime_error(
-          "Proof construction failure: Assumption mismatch");
+          "Proof checking failure: Assumption mismatch");
     } else if (!_assumptions.contains(v.value)) {
       throw std::runtime_error(
-          "Proof construction failure: Illegal assumption");
+          "Proof checking failure: Illegal assumption");
     }
   } else if (std::holds_alternative<AbstractionStep>(pf)) {
     const auto v = std::get<AbstractionStep>(pf);
     auto assumptions = _assumptions;
     for (const auto &a : v.r.requirements) {
-      assumptions.insert(
-          InferenceRule(v.r.free_variables, {}, a));
+      assumptions.insert(InferenceRule({}, {}, a));
     }
-    check_proof(
-        InferenceRule(v.r.free_variables, {}, v.r.consequence),
-        v.pf, assumptions);
+    check_proof(InferenceRule({}, {}, v.r.consequence), v.pf,
+                assumptions);
+  } else {
+    throw std::runtime_error(
+        "Internal error: Unexpected proof type during theorem "
+        "construction");
   }
-  throw std::runtime_error(
-      "Internal error: Unexpected proof type during theorem "
-      "construction");
 }

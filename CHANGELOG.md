@@ -49,3 +49,4 @@
 
 - Removed metadata from tokens themselves (no longer trusted)
 - Fixed metadata in CLI mode
+- Fixed very bad bug in `rw`

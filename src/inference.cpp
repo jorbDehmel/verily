@@ -1,4 +1,5 @@
 #include "inference.hpp"
+#include <sstream>
 
 Theorem InferenceMaker::get_theorem_by_name(
     const std::string &_name) const {
@@ -164,6 +165,10 @@ std::string InferenceMaker::fresh_with_prefix(
     return false;
   };
 
+  if (!name_is_used(_prefix)) {
+    return _prefix;
+  }
+
   size_t i = 0;
   while (name_is_used(_prefix + std::to_string(i))) {
     ++i;
@@ -220,8 +225,10 @@ void InferenceMaker::pop() {
       const auto res =
           get_theorem_by_value(InferenceRule({}, {}, g));
       if (!res.has_value()) {
+        std::stringstream gs;
+        gs << g;
         throw std::runtime_error(
-            "Unresolved goal(s) at end of frame");
+            "Unresolved goal(s) at end of frame: " + gs.str());
       }
     }
 
@@ -270,7 +277,8 @@ void InferenceMaker::pop() {
                 .value(),
             std::make_shared<Proof>(ApplicationStep(
                 cur_rule, 0,
-                Theorem(InferenceRule({}, {}, pf.first),
+                Theorem(InferenceRule(popped.generics, {},
+                                      pf.first),
                         pf.second))));
       }
       popped.closed_goals.push_back(cur_rule);
@@ -280,7 +288,7 @@ void InferenceMaker::pop() {
       const auto r =
           InferenceRule(popped.generics, frame_assumptions,
                         g.thm.consequence);
-      add_theorem(fresh_with_prefix("t"),
+      add_theorem(fresh_with_prefix(popped.name),
                   Theorem(r, std::make_shared<Proof>(
                                  AbstractionStep(r, g.pf))));
     }
@@ -345,9 +353,10 @@ void InferenceMaker::rewrite(const Token &_rule_name,
   }
 
   for (const auto &rr : res) {
-    add_theorem(_as, Theorem(InferenceRule({}, {}, rr),
-                             std::make_shared<Proof>(
-                                 RewriteStep(rule, ante))));
+    add_theorem(fresh_with_prefix(_as),
+                Theorem(InferenceRule({}, {}, rr),
+                        std::make_shared<Proof>(
+                            RewriteStep(rule, ante))));
   }
 }
 
@@ -464,10 +473,10 @@ void print_pf(const Proof &_p, std::ostream &_strm) {
     _strm << ")";
   } else if (std::holds_alternative<Assumption>(_p)) {
     const auto v = std::get<Assumption>(_p);
-    _strm << "assumption";
+    _strm << "assumption " << v.value;
   } else if (std::holds_alternative<Axiom>(_p)) {
     const auto v = std::get<Axiom>(_p);
-    _strm << "axiom";
+    _strm << "axiom " << v.value;
   }
 
   else {

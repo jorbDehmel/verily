@@ -216,8 +216,8 @@ int main(int argc, char *argv[]) {
 
   std::cout << '\n';
   for (const auto &thm : verily.im.get_all_facts()) {
+    std::cout << "Verifying " << thm.first << "...\n";
     check_proof(thm.second.thm, thm.second.pf);
-    std::cout << "Verified " << thm.first << ".\n";
   }
 
   if (time) {
