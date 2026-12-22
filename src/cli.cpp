@@ -404,7 +404,7 @@ void Verily::ls() const noexcept {
       ++n_axioms;
     }
 
-    std::cout << " " << p.first << ": " << p.second << '\n';
+    std::cout << " " << p.first << " : " << p.second << '\n';
   }
   std::cout << "Total axioms: " << n_axioms << '\n';
 }

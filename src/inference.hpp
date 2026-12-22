@@ -2,6 +2,7 @@
 
 #include "trusted.hpp"
 #include <map>
+#include <ostream>
 
 /// A maker of inferences. It takes rules and axioms and deduces
 /// theorems
@@ -130,3 +131,14 @@ std::ostream &operator<<(std::ostream &, const InferenceRule &);
 
 /// Print a theorem
 std::ostream &operator<<(std::ostream &, const Theorem &);
+
+/// Prints a theorem as JSON
+void pf_to_json(std::ostream &_into, const Theorem &_thm);
+
+/// Prints a theorem as latex
+void pf_to_latex_inferrule(std::ostream &_into,
+                           const Theorem &_thm);
+
+/// Prints a theorem as latex
+void pf_to_latex_fitch(std::ostream &_into,
+                       const Theorem &_thm);

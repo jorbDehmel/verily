@@ -93,7 +93,8 @@ a term is just a rule with no antecedents).
 
   $$
     \Gamma \vdash
-    (\sigma \ell_1, \cdots, \ell_{i - 1}, \ell_{i + 1},
+    (\sigma \ell_1, \cdots, \sigma \ell_{i - 1},
+    \sigma \ell_{i + 1},
     \cdots, \sigma \ell_n \to \sigma r).
   $$
 
@@ -122,6 +123,10 @@ time simplifying the trusted core, but it is currently about
 This simplicity is one of the things that drew me to this
 project. As of now, verily uses the C++ STL, but I would like to
 change that in the future.
+
+Clearly, this contains intuitionist sequent calculus and is thus
+as complete as can be. I attempt no proof of soundness here,
+since that's not really the point of verily.
 
 I call this an Inference Rewrite Rule (IRR), because it is a
 combination of Inference Rules and Rewrite Rules.

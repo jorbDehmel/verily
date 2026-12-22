@@ -8,3 +8,4 @@ latex/
 *.vsix
 *.verily.*
 *.log
+verily_proofs.*

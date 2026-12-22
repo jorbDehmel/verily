@@ -1,5 +1,7 @@
 #include "inference.hpp"
+#include "trusted.hpp"
 #include <sstream>
+#include <stdexcept>
 
 Theorem InferenceMaker::get_theorem_by_name(
     const std::string &_name) const {
@@ -134,10 +136,6 @@ void InferenceMaker::ls(std::ostream &_strm) const noexcept {
       }
       _strm << "\n";
     }
-  }
-  if (!frames.back().goals.empty()) {
-    _strm << "Current goal: " << frames.back().goals.front()
-          << "\n";
   }
 }
 
@@ -416,7 +414,7 @@ std::ostream &operator<<(std::ostream &_strm,
 std::ostream &operator<<(std::ostream &_strm,
                          const InferenceRule &_thm) {
   if (!_thm.free_variables.empty()) {
-    _strm << "For all {";
+    _strm << "{";
     bool first = true;
     for (const auto &fv : _thm.free_variables) {
       if (first) {
@@ -426,7 +424,7 @@ std::ostream &operator<<(std::ostream &_strm,
       }
       _strm << fv;
     }
-    _strm << "}: ";
+    _strm << "} ";
   }
 
   if (!_thm.requirements.empty()) {
@@ -491,4 +489,102 @@ std::ostream &operator<<(std::ostream &_strm,
   print_pf(*_thm.pf, _strm);
   _strm << ")";
   return _strm;
+}
+
+void rule_to_json(const InferenceRule &_r,
+                  std::ostream &_into) {
+  _into << "{\"free_variables\": [";
+  bool first = true;
+  for (const auto &fv : _r.free_variables) {
+    if (first) {
+      first = false;
+    } else {
+      _into << ", ";
+    }
+    _into << "\"" << fv << "\"";
+  }
+  _into << "], \"requirements\": [";
+  first = true;
+  for (const auto &req : _r.requirements) {
+    if (first) {
+      first = false;
+    } else {
+      _into << ", ";
+    }
+    _into << "\"" << req << "\"";
+  }
+  _into << "], \"consequent\": \"" << _r.consequence << "\"}";
+}
+
+void pf_to_json(const Proof &_p, std::ostream &_into) {
+  if (std::holds_alternative<ApplicationStep>(_p)) {
+    const auto v = std::get<ApplicationStep>(_p);
+    _into << "{\"type\": \"application\", \"rule\": ";
+    rule_to_json(v.r.thm, _into);
+    _into << ", \"rule_proof\": ";
+    pf_to_json(*v.r.pf, _into);
+    _into << ", \"arg_index\": " << v.arg_index
+          << ", \"arg\": ";
+    rule_to_json(v.arg.thm, _into);
+    _into << ", \"arg_proof\": ";
+    pf_to_json(*v.arg.pf, _into);
+    _into << "}";
+  } else if (std::holds_alternative<InstantiationStep>(_p)) {
+    const auto v = std::get<InstantiationStep>(_p);
+    _into << "{\"type\": \"instantiation\", \"rule\": ";
+    rule_to_json(v.r.thm, _into);
+    _into << ", \"rule_proof\": ";
+    pf_to_json(*v.r.pf, _into);
+    _into << ", \"to_replace\": " << v.fv
+          << ", \"replacement\": \"" << v.replacement << "\"}";
+  } else if (std::holds_alternative<RewriteStep>(_p)) {
+    const auto v = std::get<RewriteStep>(_p);
+    _into << "{\"type\": \"rewrite\", \"on\": ";
+    rule_to_json(v.arg.thm, _into);
+    _into << ", \"on_proof\": ";
+    pf_to_json(*v.arg.pf, _into);
+    _into << ", \"rule\": ";
+    rule_to_json(v.r.thm, _into);
+    _into << ", \"rule_proof\": ";
+    pf_to_json(*v.r.pf, _into);
+    _into << "}";
+  } else if (std::holds_alternative<AbstractionStep>(_p)) {
+    const auto v = std::get<AbstractionStep>(_p);
+    _into << "{\"type\": \"abstraction\", \"rule\": ";
+    rule_to_json(v.r, _into);
+    _into << ", \"proof\": ";
+    pf_to_json(*v.pf, _into);
+    _into << "}";
+  } else if (std::holds_alternative<Assumption>(_p)) {
+    const auto v = std::get<Assumption>(_p);
+    _into << "{\"type\": \"assumption\", \"value\": ";
+    rule_to_json(v.value, _into);
+    _into << "}";
+  } else if (std::holds_alternative<Axiom>(_p)) {
+    const auto v = std::get<Axiom>(_p);
+    _into << "{\"type\": \"axiom\", \"value\": ";
+    rule_to_json(v.value, _into);
+    _into << "}";
+  } else {
+    throw std::runtime_error("Internal error: Unexpected proof "
+                             "type when printing JSON");
+  }
+}
+
+void pf_to_json(std::ostream &_into, const Theorem &_thm) {
+  _into << "{" << "\"theorem\": ";
+  rule_to_json(_thm.thm, _into);
+  _into << ", \"proof\": ";
+  pf_to_json(*_thm.pf, _into);
+  _into << "}";
+}
+
+void pf_to_latex_inferrule(std::ostream &_into,
+                           const Theorem &_thm) {
+  throw std::runtime_error("Unimplemented!");
+}
+
+void pf_to_latex_fitch(std::ostream &_into,
+                       const Theorem &_thm) {
+  throw std::runtime_error("Unimplemented!");
 }

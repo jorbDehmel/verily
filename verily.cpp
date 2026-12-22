@@ -3,12 +3,14 @@
  */
 
 #include "src/cli.hpp"
+#include "src/inference.hpp"
 #include "src/packages.hpp"
 #include "src/parse.hpp"
 #include <cassert>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -30,6 +32,9 @@ void print_help() {
     "-------------------|---------|-------------------------\n"
     " --debug           | false   | Toggles main debug mode \n"
     " --parse-debug     | false   | Toggles parser debug    \n"
+    " --json            | false   | Toggles JSON mode       \n"
+    " --inferrule       | none    | Sets latex mode         \n"
+    " --fitch           | none    | Sets latex mode         \n"
     " --help            |         | Prints this text        \n"
     "                                                       \n"
     "You can give it a filepath as an argument, in which    \n"
@@ -43,6 +48,8 @@ void print_help() {
 
 int main(int argc, char *argv[]) {
   bool time = false;
+  bool json = false;
+  std::string latex_mode = "NULL";
   std::list<std::filesystem::path> fps;
   Verily verily;
   for (int i = 1; i < argc; ++i) {
@@ -53,6 +60,12 @@ int main(int argc, char *argv[]) {
       verily.parser.debug = !verily.parser.debug;
     } else if (arg == "--time") {
       time = !time;
+    } else if (arg == "--json") {
+      json = !json;
+    } else if (arg == "--inferrule") {
+      latex_mode = "inferrule";
+    } else if (arg == "--fitch") {
+      latex_mode = "fitch";
     } else if (arg == "--help") {
       print_help();
       return 1;
@@ -130,7 +143,11 @@ int main(int argc, char *argv[]) {
         }
       }
     }
-    std::cout << "WARNING: Unknown setting " << setting << "\n";
+
+    else {
+      std::cout << "WARNING: Unknown setting '" << setting
+                << "'\n";
+    }
   };
 
   std::chrono::high_resolution_clock::time_point start, stop;
@@ -214,10 +231,40 @@ int main(int argc, char *argv[]) {
 
   verily.ls();
 
+  const auto facts = verily.im.get_all_facts();
+
   std::cout << '\n';
-  for (const auto &thm : verily.im.get_all_facts()) {
+  for (const auto &thm : facts) {
     std::cout << "Verifying " << thm.first << "...\n";
     check_proof(thm.second.thm, thm.second.pf);
+  }
+
+  if (json) {
+    std::ofstream json("verily_proofs.json");
+    json << "[";
+    bool first = true;
+    for (const auto &thm : facts) {
+      if (first) {
+        first = false;
+      } else {
+        json << ",";
+      }
+      json << "{\"name\": \"" << thm.first << "\", \"proof\": ";
+      pf_to_json(json, thm.second);
+      json << "}";
+    }
+    json << "]";
+  }
+  if (latex_mode == "inferrule") {
+    std::ofstream json("verily_proofs.tex");
+    for (const auto &thm : facts) {
+      pf_to_latex_inferrule(json, thm.second);
+    }
+  } else if (latex_mode == "fitch") {
+    std::ofstream json("verily_proofs.tex");
+    for (const auto &thm : facts) {
+      pf_to_latex_fitch(json, thm.second);
+    }
   }
 
   if (time) {
