@@ -1,5 +1,6 @@
 #include "inference.hpp"
 #include "trusted.hpp"
+#include <functional>
 #include <sstream>
 #include <stdexcept>
 
@@ -579,12 +580,73 @@ void pf_to_json(std::ostream &_into, const Theorem &_thm) {
   _into << "}";
 }
 
-void pf_to_latex_inferrule(std::ostream &_into,
-                           const Theorem &_thm) {
-  throw std::runtime_error("Unimplemented!");
-}
-
 void pf_to_latex_fitch(std::ostream &_into,
                        const Theorem &_thm) {
-  throw std::runtime_error("Unimplemented!");
+  size_t ind = 0;
+  _into << "\\documentclass{article}\n"
+        << "\\usepackage{fitch}\n"
+        << "\\begin{document}\n";
+  _into << "\\[\n\\begin{nd}\n";
+  std::function<size_t(const Theorem &)> f =
+      [&](const Theorem &_t) {
+        const auto cur_ind = ind++;
+        const auto thm = _t.thm;
+        const auto pf = *_t.pf;
+        switch (pf.index()) {
+        case 0: { // ApplicationStep
+          const auto v = std::get<0>(pf);
+          const auto f_ind = f(v.r);
+          const auto x_ind = f(v.arg);
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << thm << "}} \\by{Using \\ndref{" << x_ind
+                << "} as arg " << v.arg_index << " of \\ndref{"
+                << f_ind << "}}{}\n";
+        } break;
+        case 1: { // InstantiationStep
+          const auto v = std::get<1>(pf);
+          const auto before_ind = f(v.r);
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << thm << "}} \\by{\\ndref{" << before_ind
+                << "}[" << v.fv << " := " << v.replacement
+                << "]}{}\n";
+        } break;
+        case 2: { // RewriteStep
+          const auto v = std::get<2>(pf);
+          const auto f_ind = f(v.r);
+          const auto x_ind = f(v.arg);
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << thm << "}} \\by{Using \\ndref{" << f_ind
+                << "} to rewrite \\ndref{" << x_ind << "}}{}\n";
+        } break;
+        case 3: { // Assumption
+          const auto v = std::get<3>(pf);
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << v.value << "}} \\by{Assumption}{}\n";
+        } break;
+        case 4: { // AbstractionStep
+          const auto v = std::get<4>(pf);
+          _into << "\\open\n";
+          for (const auto &hyp : v.r.requirements) {
+            _into << "\\hypo {" << ind++ << "} {\\texttt{"
+                  << hyp << "}}\n";
+          }
+          f(Theorem(v.r, v.pf));
+          _into << "\\close\n";
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << v.r << "}} \\by{Abstraction}{}\n";
+        } break;
+        case 5: { // Axiom
+          const auto v = std::get<5>(pf);
+          _into << "\\have {" << cur_ind << "} {\\texttt{"
+                << v.value << "}} \\by{Axiom}{}\n";
+        } break;
+        default:
+          throw std::runtime_error("Unknown variant!");
+          break;
+        }
+        return cur_ind;
+      };
+  f(_thm);
+  _into << "\\end{nd}\n\\]\n"
+        << "\\end{document}\n";
 }

@@ -33,7 +33,6 @@ void print_help() {
     " --debug           | false   | Toggles main debug mode \n"
     " --parse-debug     | false   | Toggles parser debug    \n"
     " --json            | false   | Toggles JSON mode       \n"
-    " --inferrule       | none    | Sets latex mode         \n"
     " --fitch           | none    | Sets latex mode         \n"
     " --help            |         | Prints this text        \n"
     "                                                       \n"
@@ -255,12 +254,7 @@ int main(int argc, char *argv[]) {
     }
     json << "]";
   }
-  if (latex_mode == "inferrule") {
-    std::ofstream json("verily_proofs.tex");
-    for (const auto &thm : facts) {
-      pf_to_latex_inferrule(json, thm.second);
-    }
-  } else if (latex_mode == "fitch") {
+  if (latex_mode == "fitch") {
     std::ofstream json("verily_proofs.tex");
     for (const auto &thm : facts) {
       pf_to_latex_fitch(json, thm.second);
